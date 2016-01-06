@@ -14,9 +14,24 @@ call_phreeqc - called after every time step   (ug3: call_phreeqc() (defined in R
 First step:
 Realize a kind of "ug4-s1t-phreeqc" (s1t: simple 1-D transport) within ug4 - DONE
 
+Check: Is it really necessary to execute block SELECTED_OUTPUT twice? And, similar, is it nec. to repeat the execution of the content of the input file (added in front of the COPY blocks)?
+Tested first by modifying the 'task_str' string in advect_mod.py! Answer: No!
+
+In detail:
+1. Commenting out 'task_str += selected_output' at the end ==> completely identical results!
+2. Commenting out also 'task_str = initial_conditions + "\n"' at the beginning ==> Some lines of the results differ only slightly in the 17th decimal place!
+==> It is obviously not necessary to add these two blocks here and execute them again (at least for this problem).
+And: Now the number of lines corresponds with the number of cells! I.e. for a column with e.g. 40 cells there are now only 41 rows in the selected output (given by phreeqc.row_count)!
+One more since there is that additional SOLUTION 0!
+
+Second test with ug4 (this file): Both blocks commented out ==> identical results w.r.t. to transported components. Only the - very small - values for charge balance (cb) differ slightly!
+
 Next step:
 Same as before but more appropriate to ug4's data structurs ==> handling of PhreeqC calls per cell
  ==> new data structure that stores all component concentrations per cell: Vector of maps.
+The map for the specified (range of) cell(s) has to be filled by copy_selected_output_to_ug4s1t() (from values of the corresponding selected output row).
+
+Length of that vector should be determined by ug4 / via script, not by PhreeqC. Observation: with 40 cells there are 41 rows in the selected output eventually.
 
 UNCLEAR:
 * Is it necessary in transferring solution data to convert units appropriately (moles (PhreeqC) <--> concentrations (ug4/s1t))?
@@ -550,7 +565,6 @@ public:
 		ss << "    -reset false\n"; 
 		ss << "USER_PUNCH\n";
 		ss << "    -headings    cb    H    O    ";
-		//ss << "   -totals ";
 		for (size_t cc = 0; cc < m_vUG4ComponentNames.size(); cc++) {
 			ss << m_vUG4ComponentNames[cc] << "\t";
 		}
@@ -660,7 +674,7 @@ public:
 		}
 	}
 
-	void extract_outflow_values(const KeyVector* keys, size_t shift)
+	void extract_outflow_values(const KeyVector* keys, size_t step)
 	{
 		std::string key;
 		for (size_t cc = 0; cc < keys->size(); cc++) {
@@ -670,7 +684,7 @@ public:
 			number val = (m_mUG4AllCompValues[key])[m_n_cells-1];
 			m_mUG4OutflowValuesOverShifts[key].push_back(val);
 		}
-		m_mUG4OutflowValuesOverShifts["shift"].push_back(shift);
+		m_mUG4OutflowValuesOverShifts["step"].push_back(step);
 	}
 
 	// Method that extracts PhreeqC's output and copy it to ug4-s1t data structures
@@ -683,8 +697,7 @@ public:
 
 		// Bring PhreeqC's selected output in a proper form. For ug4-s1t:
 		// Construct a dictionary where keys are the component names, and
-		// the values are vectors of comp values for each cell (like in
-		// PhreeqPy's advect.py example)
+		// the values are vectors of comp values for each cell.
 
 		// First row should always contain the component names - use them as keys:
 		// TODO: Check if all names in m_vUG4ComponentNames have corresponding keys in PhreeqC's selected output!
@@ -694,6 +707,9 @@ public:
 		KeyVector key;
 		size_t nCols = m_IPHreeqc.GetSelectedOutputColumnCount();
 		size_t nRows = m_IPHreeqc.GetSelectedOutputRowCount();
+
+		if (m_verbosity > 2) UG_LOG("copy_selected_output_to_ug4s1t: Number of rows = " << nRows << ", number of cols = " << nCols <<"\n");
+
 		for (size_t j = 0; j < nCols; ++j) {
 			if (m_IPHreeqc.GetSelectedOutputValue(0, j, &v) == VR_OK) {
 				if (v.type == TT_STRING) // if should be not necessary - values in the very first row should always be strings
@@ -720,7 +736,7 @@ public:
 				}
 				::VarClear(&v);
 			}
-			if (m_verbosity > 6) UG_LOG(" (last row = " << nRows-1 << ")\n");
+			//if (m_verbosity > 6) UG_LOG(" (last row = " << nRows-1 << ")\n");
 			// Note: Operator = assigns new content to the container, replacing its current content, and changing its size accordingly!
 			m_mUG4AllCompValues[key[j]] = tmp_conc;
 		}
@@ -864,7 +880,7 @@ public:
 			m_mUG4OutflowValuesOverShifts[key];
 		}
 		// One additional element for a column that can be used as abscissa in plotting
-		m_mUG4OutflowValuesOverShifts["shift"];
+		m_mUG4OutflowValuesOverShifts["step"];
 
 		// Check if elements for all necessary keys exist - preliminary position:
 		//check_map_content(m_vUG4ComponentNames);
@@ -903,8 +919,8 @@ public:
 		std::string task_str;
 
 		std::stringstream ss;
-		std::ifstream myfile(m_inputfile);
-		ss << myfile.rdbuf();
+		//std::ifstream myfile(m_inputfile);
+		//ss << myfile.rdbuf();
 		ss << "\n";
 
 		// Create COPY string and second RUN_CELLS string
@@ -914,8 +930,8 @@ public:
 		// Put everything together
 		ss << m_CopyString.c_str();
 		ss << m_RunCellsString.c_str();
-		ss << "\n";
-		ss << m_SelectedOutputString.c_str();
+		//ss << "\n";
+		//ss << m_SelectedOutputString.c_str();
 
 		// ... and finally build task_str and run it
 		task_str.append(ss.str());
