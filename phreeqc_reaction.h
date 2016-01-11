@@ -24,7 +24,8 @@ In detail:
 And: Now the number of lines corresponds with the number of cells! I.e. for a column with e.g. 40 cells there are now only 41 rows in the selected output (given by phreeqc.row_count)!
 One more since there is that additional SOLUTION 0!
 
-Second test with ug4 (this file): Both blocks commented out ==> identical results w.r.t. to transported components. Only the - very small - values for charge balance (cb) differ slightly!
+Second test with ug4 (this file): Both blocks commented out ==> identical results w.r.t. to transported components.
+Only the - very small - values for charge balance (cb) differ slightly (compare test_phreeqc_plugin_example11_nCells40_10.log with test_phreeqc_plugin_example11_nCells40_11.log).
 
 Next step:
 Same as before but more appropriate to ug4's data structurs ==> handling of PhreeqC calls per cell
@@ -32,6 +33,8 @@ Same as before but more appropriate to ug4's data structurs ==> handling of Phre
 The map for the specified (range of) cell(s) has to be filled by copy_selected_output_to_ug4s1t() (from values of the corresponding selected output row).
 
 Length of that vector should be determined by ug4 / via script, not by PhreeqC. Observation: with 40 cells there are 41 rows in the selected output eventually.
+
+==> see phreeqc_reaction_v2.h
 
 UNCLEAR:
 * Is it necessary in transferring solution data to convert units appropriately (moles (PhreeqC) <--> concentrations (ug4/s1t))?
@@ -653,7 +656,6 @@ public:
 				UG_LOG("\t" << std::scientific << values[ci]);
 			UG_LOG("\n"); // " (values.size() = " << values.size() << ")\n";
 		}
-		
 	}
 
 	void print_ug4s1t_transported_components(void)
@@ -674,7 +676,7 @@ public:
 		}
 	}
 
-	void extract_outflow_values(const KeyVector* keys, size_t step)
+	void extract_outflow_values(size_t step, const KeyVector* keys)
 	{
 		std::string key;
 		for (size_t cc = 0; cc < keys->size(); cc++) {
@@ -699,7 +701,7 @@ public:
 		// Construct a dictionary where keys are the component names, and
 		// the values are vectors of comp values for each cell.
 
-		// First row should always contain the component names - use them as keys:
+		// First row should always contain the component names - which are used as keys.
 		// TODO: Check if all names in m_vUG4ComponentNames have corresponding keys in PhreeqC's selected output!
 		// UNCLEAR: Could the extraction of keys be done only once (e.g. in s1t_setup(), and then the
 		// vector of keys be passed to this method) - or do role of output columns change?
@@ -718,7 +720,6 @@ public:
 			::VarClear(&v);
 		} // end extracting keys
 		
-		// First row should always contain the component names - which are used as keys.
 		// All other rows contain the concentrations ==> Store that data in a
 		// temporary vector. A simple 1-D vector is sufficient if one loops
 		// through cols first:
@@ -736,7 +737,7 @@ public:
 				}
 				::VarClear(&v);
 			}
-			//if (m_verbosity > 6) UG_LOG(" (last row = " << nRows-1 << ")\n");
+			if (m_verbosity > 6) UG_LOG(" (last row = " << nRows-1 << ")\n");
 			// Note: Operator = assigns new content to the container, replacing its current content, and changing its size accordingly!
 			m_mUG4AllCompValues[key[j]] = tmp_conc;
 		}
@@ -919,7 +920,7 @@ public:
 		std::string task_str;
 
 		std::stringstream ss;
-		//std::ifstream myfile(m_inputfile);
+		//std::ifstream myfile(m_inputfile); // adding content of input file to the task string appears to be not necessary (only small differences)!
 		//ss << myfile.rdbuf();
 		ss << "\n";
 
@@ -931,7 +932,7 @@ public:
 		ss << m_CopyString.c_str();
 		ss << m_RunCellsString.c_str();
 		//ss << "\n";
-		//ss << m_SelectedOutputString.c_str();
+		//ss << m_SelectedOutputString.c_str(); // adding block SELECTED_OUTPUT appears to be not necessary (identical results (if only this block is commented out))
 
 		// ... and finally build task_str and run it
 		task_str.append(ss.str());
@@ -980,7 +981,7 @@ public:
 		
 		// Extract values of last cell (outflow values - only transported components)
 		// from map m_mUG4AllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values(m_vUG4OutflowCompNames, 0); // value 0 - initial condition
+		extract_outflow_values(0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
 
 		//UG_LOG("s1t_initialize: First line of outflow output (TMP):\n");
 		//s1t_fprintf_outflow(0);
@@ -1045,8 +1046,7 @@ public:
 		UG_LOG(" done!\n");
 
 		// copy solution concentrations from ug4/s1t ==> PhreeqC via SOLUTION_MODIFY 
-		// Construct block SOLUTION_MODIFY for each cell ...
-		// TODO: Is it really necessary to create those blocks for all cells and put them into one single string??
+		// Construct block SOLUTION_MODIFY for all cells ... - UNCLEAR: Is it really necessary to create those blocks for all cells and put them into one single string??
 		std::string modify_str;
 		std::string tmp_str;
 		for (size_t ci = 1; ci <= m_n_cells; ++ci) {
@@ -1064,13 +1064,13 @@ public:
 			UG_LOG(modify_str << "\n");
 			UG_LOG("</quote>\n");
 		}
+
+		// ... and run it together with RUN_CELLS string - i.e. execute something like 'call_phreeqc()'
 		if (m_IPHreeqc.RunString(modify_str.c_str()) != 0) {
 			UG_THROW("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 			UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
 		}
 		
-		// and run it together with RUN_CELLS string - i.e. execute something like 'call_phreeqc()'
-
 		// Transfer concentration values from PhreeqC back to ==> s1t
 		// get selected output, return conc values
 		copy_selected_output_to_ug4s1t(step);
@@ -1082,7 +1082,7 @@ public:
 
 		// Extract values of last cell (outflow values - only transported components)
 		// from map m_mUG4AllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values(m_vUG4OutflowCompNames, step);
+		extract_outflow_values(step, m_vUG4OutflowCompNames);
 
 		return 0;
 	} // End of s1t_advection_step()

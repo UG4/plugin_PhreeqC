@@ -45,7 +45,7 @@
 #include "common/error.h"
 #include <string>
 
-#include "phreeqc_reaction.h"
+#include "phreeqc_reaction_v2.h"
 
 using namespace std;
 using namespace ug::bridge;
