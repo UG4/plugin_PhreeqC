@@ -86,11 +86,12 @@ public:
 	//	Vector type
 	typedef typename TAlgebra::vector_type vector_type;
 
-	// Dictionaries for storing ug4-s1t values
-	typedef std::vector<std::string> KeyVector;
-	typedef std::map< std::string, std::vector<number> > MapOfVectorOfNumbers;
-	typedef std::map< std::string, number> MapOfNumber;
-	typedef std::vector< MapOfNumber > VecOfMaps;
+	// Dictionaries etc. for storing ug4-s1t values
+	typedef std::vector<std::string>                      KeyVector;
+	typedef std::map< std::string, std::vector<number> >  MapOfVectorOfNumbers;
+	typedef std::map< std::string, number>                MapOfNumber;
+	typedef std::vector< MapOfNumber >                    VecOfMaps;
+	typedef std::vector<std::string>                      VecOfStrings;
 	
 private:
 
@@ -114,6 +115,8 @@ private:
 	MapOfNumber          m_mUG4InitialValues;
 	const KeyVector*     m_vUG4OutflowCompNames;   // Names of components whose values should be extracted as outflow
 	MapOfVectorOfNumbers m_mUG4OutflowValuesOverShifts;
+
+	VecOfStrings         m_vUG4CellsDumpString; // a vector storing SOLUTION and EXCHANGE quantities in raw format for each UG4 cell
 	
 	// TMP: Members for "s1t" - a ug4-s1t-phreeqc (s1t: simple 1-D transport) implementation for testing / proof of concept:
 	KeyVector m_vPHRComponentNames; // TODO: this should be always identical to m_vUG4ComponentNames - if so skip one of these members!
@@ -597,16 +600,28 @@ public:
 	}
 
 	// Experimental: Build DUMP data block
-	void make_dump_string(std::string& stringOut)
+	void make_dump_string(std::string& stringOut, size_t cell, size_t step, bool toFile)
 	{
+		std::string filename;
+
+		if (toFile == true) {
+			std::string tmp_str;
+			tmp_str = m_problemname;
+			
+			// Create dump file name
+			gnuplot_outfilename(filename, tmp_str.append("_dump"), cell, step);
+		}
+		
 		stringOut.clear();
 
 		std::stringstream ss;
 		ss << "DUMP\n";
-		ss << "-file ex11.dmp\n";
-		ss << "-append false\n";
-		ss << "-solution 0 1\n";
-		ss << "-exchange 0 1\n";
+		if (toFile == true) {
+			ss << "-file " << filename << "\n";
+			ss << "-append false\n";
+		}
+		ss << "-solution " << cell << "\n";
+		ss << "-exchange " << cell << "\n";
 		ss << "END\n";
 
 		//	append to string
@@ -823,12 +838,12 @@ public:
 		}
 
 /* Experimental: */
-		UG_LOG("\n1.x\n Define and run 'DUMP' string\n");
-		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpFileOn() = " << (m_IPHreeqc.GetDumpFileOn() ? "ON":"OFF") << "\n");
+		UG_LOG("\n1.x\n Define and run 'DUMP' string - dump into file\n");
+		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpFileOn() = " << (m_IPHreeqc.GetDumpFileOn() ? "ON":"OFF") << " (default setting)\n");
 		m_IPHreeqc.SetDumpFileOn(true); // necessary to enable dumping to file!!!
-		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpFileOn() = " << (m_IPHreeqc.GetDumpFileOn() ? "ON":"OFF") << "\n");
+		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpFileOn() = " << (m_IPHreeqc.GetDumpFileOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
 		std::string dump_str;
-		make_dump_string(dump_str);
+		make_dump_string(dump_str, 1, 0, true); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
 		//if (m_verbosity > 2) {
 			UG_LOG("\ndump_str:\n");
 			UG_LOG("<quote>\n");
@@ -842,6 +857,24 @@ public:
 		// ==> now a file 'ex11.dmp' has been written, containg SOLUTION_RAW and EXCHANGE_RAW blocks for cell 0 and 1
 		// TODO: Produce a DUMP file in every time step, check output in SOLUTION_RAW with values in selected output.
 		// My expectation: They are identical. Then, look for a way to accomplish a similar transfer for exchange quantities!
+
+		UG_LOG("\n1.y\n Define and run 'DUMP' string - dump into string\n");
+		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (default setting)\n");
+		m_IPHreeqc.SetDumpFileOn(false); // according to my test its not necessary to disable dumping to file to have dumping to string!
+		m_IPHreeqc.SetDumpStringOn(true); // necessary to enable dumping to string!!!
+		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
+		//std::string dump_str;
+		make_dump_string(dump_str, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
+		if (m_IPHreeqc.RunString(dump_str.c_str()) != 0) {
+			UG_THROW("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+		}
+		//if (m_verbosity > 2) {
+			UG_LOG("\ndump_str as stored by PhreeqC:\n");
+			UG_LOG("<quote>\n");
+			UG_LOG(m_IPHreeqc.GetDumpString());
+			UG_LOG("</quote>\n");
+		//}
 /* Experimental - END! */
 		
 		UG_LOG("s1t_setup: PhreeqC components defined in PhreeqC input file: ");
@@ -956,6 +989,8 @@ public:
 		m_mUG4AllCompValues.resize(n_cells+1); // plus 1 for an additional cell 0, for realizing inflow conditions
 		// If vector is filled with empty maps: 	for (size_t ci = 0; ci <= m_n_cells; ++ci) {m_mUG4AllCompValues.push_back(MapOfNumber());}
 		// If m_mUG4AllCompValues is a map of maps: for (size_t ci = 0; ci <= m_n_cells; ++ci) {m_mUG4AllCompValues[ci];}
+
+		m_vUG4CellsDumpString.resize(n_cells+1); // plus 1 for an additional cell 0, for realizing inflow conditions
 		
 		return 0;
 	} // End of s1t_setup()
@@ -1036,6 +1071,21 @@ public:
 			m_mUG4AllCompValues[ci] = m_mUG4InitialValues;
 		}
 
+		// Create DUMP string and execute it, store DUMP string for each cell in the column
+		m_IPHreeqc.SetDumpStringOn(true); // necessary to enable dumping to string!!!
+		if (m_verbosity >8)
+			UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
+
+		std::string dump_str;
+		make_dump_string(dump_str, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
+		if (m_IPHreeqc.RunString(dump_str.c_str()) != 0) {
+			UG_THROW("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+		}
+		for (size_t ci = 1; ci <= m_n_cells; ++ci) {
+			m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
+		}
+		
 		// Check
 		/*
 		if (m_verbosity > 2) {
@@ -1064,9 +1114,12 @@ public:
 			if (m_verbosity > 8) UG_LOG("   Copy cell " << ci-2 << " to cell " << ci -1 << "\n");
 			m_mUG4AllCompValues[ci] = m_mUG4AllCompValues[ci-1];
 		}
-		// Inflow condition
+		// Apply inflow condition:
 		m_mUG4AllCompValues[1] = m_mUG4InflowValues;
 		UG_LOG(" done!\n");
+
+		std::string dump_str;
+		make_dump_string(dump_str, 1, step, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
 
 		// Do reaction step for each cell
 		for (size_t ci = 1; ci <= m_n_cells; ++ci)
@@ -1079,6 +1132,14 @@ public:
 				//print_m_mUG4ComponentValuePointers();
 			}
 
+			// Run dump string for cell 'ci' to restore PhreeqC cell content (including EXCHANGE etc. entities) of previous step ...
+			// Note: Without the following step, and processing always the same PhreeqC cell for all ug4-s1t cells, exchangers are not correctly considered!!!
+			if (m_IPHreeqc.RunString(m_vUG4CellsDumpString[ci].c_str()) != 0) {
+				UG_THROW("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+			}
+
+			// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
 			// copy solution concentrations from ug4/s1t ==> PhreeqC via SOLUTION_MODIFY 
 			// Construct block SOLUTION_MODIFY for current cell ...
 			std::string modify_str;
@@ -1107,6 +1168,13 @@ public:
 				print_ug4s1t_components_for_cell(ci);
 				//print_m_mUG4ComponentValuePointers();
 			}
+
+			// Finally update DUMP string (i.e. store new PhreeqC cell content into it):
+			if (m_IPHreeqc.RunString(dump_str.c_str()) != 0) {
+				UG_THROW("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+			}
+			m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
 		}
 
 		// Extract values of last cell (outflow values - only transported components)
