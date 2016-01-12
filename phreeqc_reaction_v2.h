@@ -127,6 +127,7 @@ private:
 	std::string m_SelectedOutputString; // used 2x in s1t_initialize()
 	std::string m_RunCellsString;       // used 2x in s1t_initialize() (1st for cells 0-1, 2nd for cells 1 - nCells - which could be reused in s1t_advection_step())
 	std::string m_CopyString;           // used 1x in s1t_initialize()
+	std::string m_DumpString;
 	
 	double m_year; // TMP
 //protected:
@@ -599,7 +600,9 @@ public:
 		stringOut.append(ss.str());
 	}
 
-	// Experimental: Build DUMP data block
+	// Build DUMP data block
+	// Improvements: add possibility to dump also other PhreeqC reactants (SURFACE; EQUILIBRIUM_PHASES etc.),
+	// ideally dependent of what is found in PhreeqC input file
 	void make_dump_string(std::string& stringOut, size_t cell, size_t step, bool toFile)
 	{
 		std::string filename;
@@ -620,8 +623,12 @@ public:
 			ss << "-file " << filename << "\n";
 			ss << "-append false\n";
 		}
-		ss << "-solution " << cell << "\n";
-		ss << "-exchange " << cell << "\n";
+		ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11!
+		ss << "-exchange "             << cell << "\n";
+		//ss << "-equilibrium_phases "   << cell << "\n"; // not yet tested; make it configurable
+		//ss << "-gas_phase "            << cell << "\n"; // not yet tested; make it configurable
+		//ss << "-surface "              << cell << "\n"; // not yet tested; make it configurable
+		//ss << "-solid_solution "       << cell << "\n"; // not yet tested; make it configurable
 		ss << "END\n";
 
 		//	append to string
@@ -837,46 +844,6 @@ public:
 			UG_THROW("Error executing 'RunFile(" << m_inputfile << ")'!\n");
 		}
 
-/* Experimental: */
-		UG_LOG("\n1.x\n Define and run 'DUMP' string - dump into file\n");
-		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpFileOn() = " << (m_IPHreeqc.GetDumpFileOn() ? "ON":"OFF") << " (default setting)\n");
-		m_IPHreeqc.SetDumpFileOn(true); // necessary to enable dumping to file!!!
-		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpFileOn() = " << (m_IPHreeqc.GetDumpFileOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
-		std::string dump_str;
-		make_dump_string(dump_str, 1, 0, true); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
-		//if (m_verbosity > 2) {
-			UG_LOG("\ndump_str:\n");
-			UG_LOG("<quote>\n");
-			UG_LOG(dump_str);
-			UG_LOG("</quote>\n");
-		//}
-		if (m_IPHreeqc.RunString(dump_str.c_str()) != 0) {
-			UG_THROW("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-		}
-		// ==> now a file 'ex11.dmp' has been written, containg SOLUTION_RAW and EXCHANGE_RAW blocks for cell 0 and 1
-		// TODO: Produce a DUMP file in every time step, check output in SOLUTION_RAW with values in selected output.
-		// My expectation: They are identical. Then, look for a way to accomplish a similar transfer for exchange quantities!
-
-		UG_LOG("\n1.y\n Define and run 'DUMP' string - dump into string\n");
-		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (default setting)\n");
-		m_IPHreeqc.SetDumpFileOn(false); // according to my test its not necessary to disable dumping to file to have dumping to string!
-		m_IPHreeqc.SetDumpStringOn(true); // necessary to enable dumping to string!!!
-		UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
-		//std::string dump_str;
-		make_dump_string(dump_str, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
-		if (m_IPHreeqc.RunString(dump_str.c_str()) != 0) {
-			UG_THROW("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-		}
-		//if (m_verbosity > 2) {
-			UG_LOG("\ndump_str as stored by PhreeqC:\n");
-			UG_LOG("<quote>\n");
-			UG_LOG(m_IPHreeqc.GetDumpString());
-			UG_LOG("</quote>\n");
-		//}
-/* Experimental - END! */
-		
 		UG_LOG("s1t_setup: PhreeqC components defined in PhreeqC input file: ");
 		std::list<std::string> phreeqc_cmp_list = m_IPHreeqc.ListComponents();
 		m_n_comps = m_IPHreeqc.GetComponentCount();
@@ -1072,13 +1039,12 @@ public:
 		}
 
 		// Create DUMP string and execute it, store DUMP string for each cell in the column
-		m_IPHreeqc.SetDumpStringOn(true); // necessary to enable dumping to string!!!
+		m_IPHreeqc.SetDumpStringOn(true); // necessary to enable dumping to string
 		if (m_verbosity >8)
 			UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
 
-		std::string dump_str;
-		make_dump_string(dump_str, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
-		if (m_IPHreeqc.RunString(dump_str.c_str()) != 0) {
+		make_dump_string(m_DumpString, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
+		if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
 			UG_THROW("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 		}
@@ -1118,9 +1084,6 @@ public:
 		m_mUG4AllCompValues[1] = m_mUG4InflowValues;
 		UG_LOG(" done!\n");
 
-		std::string dump_str;
-		make_dump_string(dump_str, 1, step, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
-
 		// Do reaction step for each cell
 		for (size_t ci = 1; ci <= m_n_cells; ++ci)
 		{
@@ -1132,8 +1095,8 @@ public:
 				//print_m_mUG4ComponentValuePointers();
 			}
 
+			// NOTE: If we use only one PhreeqC cell for doing reactions for every ug4-s1t cells, without the following step exchangers are not correctly considered!!!
 			// Run dump string for cell 'ci' to restore PhreeqC cell content (including EXCHANGE etc. entities) of previous step ...
-			// Note: Without the following step, and processing always the same PhreeqC cell for all ug4-s1t cells, exchangers are not correctly considered!!!
 			if (m_IPHreeqc.RunString(m_vUG4CellsDumpString[ci].c_str()) != 0) {
 				UG_THROW("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
@@ -1170,7 +1133,7 @@ public:
 			}
 
 			// Finally update DUMP string (i.e. store new PhreeqC cell content into it):
-			if (m_IPHreeqc.RunString(dump_str.c_str()) != 0) {
+			if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
 				UG_THROW("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 			}
