@@ -645,7 +645,7 @@ public:
 			ss << "-file " << filename << "\n";
 			ss << "-append false\n";
 		}
-		//ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11!
+		ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11!
 		ss << "-exchange "             << cell << "\n";
 		//ss << "-equilibrium_phases "   << cell << "\n"; // not yet tested; make it configurable
 		//ss << "-gas_phase "            << cell << "\n"; // not yet tested; make it configurable
@@ -733,6 +733,8 @@ public:
 		}
 	}
 
+	// A method for extracting the values for a given cell, typically the last
+	// cell in the column, as outflow values.
 	void extract_outflow_values(size_t ug4_cell, size_t step, const KeyVector* keys)
 	{
 		
@@ -747,26 +749,29 @@ public:
 		m_mUG4OutflowValuesOverShifts["step"].push_back(step);
 	}
 
-	// Method that extracts PhreeqC's output and copy it to ug4-s1t data structures
+	// The following two methods are central in transferring result data between
+	// PhreeqC and ug4-s1t. We do this in two steps, using the following two
+	// methods that read PhreeqC's "selected output" that contains the relevant
+	// results of a PhreeqC computation:
+	// The first method, extract_comp_nams_from_selected_output(), extracts only
+	// the names of the components once. These names are in the following used as
+	// keys to access map elements.
+	// The second, copy_selected_output_to_ug4s1t(), extracts and transfers the
+	// result values (currently molalities) into ug4-s1t's data structures
 	void extract_comp_nams_from_selected_output(void)
 	{
 		VAR v;
 		::VarInit(&v);
 
-		// First row of PhreeqC's selected output should always contain the component
-		// names - which are used as keys.
-		// All other rows should contain molalities for all components (one per column)
-		// specified in the previously defined and executed SELECTED_OUTPUT string.
-		// So there should be no need to check if there is a column for each component
-		// in PhreeqC's selected output!
-
+		// First row of PhreeqC's selected output should always contain the
+		// component names - which are used as keys.
 		// ASSUMPTION (affirmed so far): Extraction of keys can be done only once
 		// (by calling this method in s1t_setup(). In addition the order of reactants
 		// w.r.t. output columns does apparently not change.
 
 		size_t nCols = m_IPHreeqc.GetSelectedOutputColumnCount();
-		for (size_t j = 0; j < nCols; ++j) {
-			if (m_IPHreeqc.GetSelectedOutputValue(0, j, &v) == VR_OK) {
+		for (size_t cj = 0; cj < nCols; ++cj) {
+			if (m_IPHreeqc.GetSelectedOutputValue(0, cj, &v) == VR_OK) {
 				//if (v.type == TT_STRING) // appears to be not necessary - values in the very first row should always be strings!
 					m_vAllCompNames.push_back(v.sVal);
 			}
@@ -774,9 +779,11 @@ public:
 		} // end extracting keys
 	}
 
-	// The following method is central in transferring solution data between
-	// PhreeqC and ug4-s1t: It extracts PhreeqC SOLUTION date from PhreeqC's
-	// "selected output" and transfers it into ug4-s1t's m_mAllCompValues maps.
+	// This method transfers result data from PhreeqC to ug4-s1t:
+	// It extracts PhreeqC SOLUTION data from PhreeqC's "selected output"
+	// and transfers it into ug4-s1t's m_mAllCompValues maps:
+	// For each cell in the specified range of cells construct a dictionary
+	// where component names are keys, and values are molality values.
 	//
 	// Improvements: If its a performance bottle neck call it for only one PhreeqC cell
 	// (get rid of the 'ug4_cellx' parameters and the "if (ug4_cell0 == ug4_cell1)"
@@ -788,20 +795,19 @@ public:
 		VAR v;
 		::VarInit(&v);
 
-		// Bring PhreeqC's selected output in a proper form for ug4-s1t:
-		// For each cell in the specified range of cells construct a dictionary
-		// where component names are keys, and values are molality values.
-		
-		// First row should always contain the component names - which are used as keys.
-		// All other rows should contain molalities for all components (one per column)
-		// specified in the previously defined and executed SELECTED_OUTPUT string.
-		// So there should be no need to check if there is a column for each component
-		// in PhreeqC's selected output!
+		// The first row of PhreeqC's "selected output" should always contain the
+		// component names - which are used as keys. We extract these names in
+		// method extract_comp_nams_from_selected_output().
+		// All other rows should contain molalities for all components (one per
+		// column) specified in the previously defined and executed SELECTED_OUTPUT
+		// string. So there should be no need to check if there is a column for
+		// each component in PhreeqC's selected output!
 
-		// UNCLEAR: Do we need a conversion from molalities to concentrations? By changing
-		//          the corresponding definition in make_selected_output_string()?
-		//          At least not in ug4-s1t since ug4-s1t uses the same units as PhreeqC
-		//          for these quantities in the moment.
+		// UNCLEAR: Do we need a conversion from molalities to concentrations?
+		//          By changing the corresponding definition in
+		//          make_selected_output_string()? At least not in ug4-s1t since
+		//          ug4-s1t currently uses the same units as PhreeqC for these
+		//          quantities.
 
 		size_t nCols = m_IPHreeqc.GetSelectedOutputColumnCount();
 		if (nCols != m_vAllCompNames.size())
@@ -823,21 +829,6 @@ public:
 		
 		if (m_verbosity > 2) UG_LOG("copy_selected_output_to_ug4s1t: row_start = " << row_start << ", row_end = " << row_end << "; number of rows = " << nRows << ", number of cols = " << nCols <<"\n");
 
-		KeyVector key;
-		/*
-		// Check if order of reactants w.r.t. output columns changes from time step
-		// to time step ==> Result: No! That was not to be expected anyway - the
-		// order of reactants should be given by the "selected output string" that
-		// is defined only once
-		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-		{
-			if (m_vAllCompNames[cc] != key[cc]) {
-				UG_LOG("cc " << cc << ": m_vAllCompNames[" << cc << "] = '" << m_vAllCompNames[cc] << "' != '");
-				UG_LOG(key[cc] << "' = key[" << cc << "] (col name in selected output)!??\n");
-			}
-		}
-		*/
-		
 		// All other rows contain molalities of all components ==> Store that data in a
 		// temporary vector. A simple 1-D vector is sufficient if one loops
 		// through cols first:
@@ -846,12 +837,12 @@ public:
 			if (m_verbosity > -1) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
 			MapOfNumber         tmp_conc_map;
 			//if (m_verbosity > 6) UG_LOG("Selected output values while extracting - &(tmp_conc):\t" << &(tmp_conc_map) << " (value pointers, shift " << shift << ")\n");
-			for (size_t j = 0; j < nCols; ++j) {
-				if (m_verbosity > 6) UG_LOG("Col " << j << " (" << key[j] << "): \t");
-				if (m_IPHreeqc.GetSelectedOutputValue(ri, j, &v) == VR_OK) {
+			for (size_t cj = 0; cj < nCols; ++cj) {
+				if (m_verbosity > 6) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
+				if (m_IPHreeqc.GetSelectedOutputValue(ri, cj, &v) == VR_OK) {
 					if (v.type == TT_DOUBLE) { // if should be not necessary - values in the next rows should always be doubles
 						if (m_verbosity > 6) UG_LOG("" << std::scientific << v.dVal << "\t");
-						tmp_conc_map[key[j]] = v.dVal; // UNCLEAR: Does key.push_back() preserves order w.r.t. column indices?
+						tmp_conc_map[m_vAllCompNames[cj]] = v.dVal;
 					}
 				}
 				::VarClear(&v);
