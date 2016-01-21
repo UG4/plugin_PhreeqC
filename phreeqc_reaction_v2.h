@@ -645,7 +645,7 @@ public:
 			ss << "-file " << filename << "\n";
 			ss << "-append false\n";
 		}
-		ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11!
+		//ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11 (diffs max. in 9th decimal place)!
 		ss << "-exchange "             << cell << "\n";
 		//ss << "-equilibrium_phases "   << cell << "\n"; // not yet tested; make it configurable
 		//ss << "-gas_phase "            << cell << "\n"; // not yet tested; make it configurable
@@ -785,78 +785,104 @@ public:
 	// For each cell in the specified range of cells construct a dictionary
 	// where component names are keys, and values are molality values.
 	//
-	// Improvements: If its a performance bottle neck call it for only one PhreeqC cell
-	// (get rid of the 'ug4_cellx' parameters and the "if (ug4_cell0 == ug4_cell1)"
-	// condition).
-	void copy_selected_output_to_ug4s1t(size_t ug4_cell0, size_t ug4_cell1, size_t shift)
+	// The first row of PhreeqC's "selected output" should always contain the
+	// component names - which are used as keys. We extract these names in
+	// method extract_comp_nams_from_selected_output().
+	// All other rows should contain molalities for all components (one per
+	// column) specified in the previously defined and executed SELECTED_OUTPUT
+	// string. So there should be no need to check if there is a column for
+	// each component in PhreeqC's selected output!
+	//
+	// UNCLEAR: Do we need a conversion from molalities to concentrations in
+	//          transferring data between PhreeqC and ug4?
+	//          For PhreeqC ==> ug4 this can be achieved by modifying the
+	//          corresponding definition in make_selected_output_string().
+	//          How to do it for ug4 ==> PhreeqC?
+	//          Here in ug4-s1t it is not necessary since currently
+	//          ug4-s1t uses the same units as PhreeqC for these quantities.
+
+	void copy_selected_output_to_ug4s1t(size_t ug4_cell0, size_t ug4_cell1)
 	{
-		if (m_verbosity > 8) UG_LOG("copy_selected_output_to_ug4s1t: Range = [" << ug4_cell0 << ", " << ug4_cell1 << "]\n");
+		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t: Range = [" << ug4_cell0 << ", " << ug4_cell1 << "]\n");
 		
 		VAR v;
 		::VarInit(&v);
 
-		// The first row of PhreeqC's "selected output" should always contain the
-		// component names - which are used as keys. We extract these names in
-		// method extract_comp_nams_from_selected_output().
-		// All other rows should contain molalities for all components (one per
-		// column) specified in the previously defined and executed SELECTED_OUTPUT
-		// string. So there should be no need to check if there is a column for
-		// each component in PhreeqC's selected output!
-
-		// UNCLEAR: Do we need a conversion from molalities to concentrations?
-		//          By changing the corresponding definition in
-		//          make_selected_output_string()? At least not in ug4-s1t since
-		//          ug4-s1t currently uses the same units as PhreeqC for these
-		//          quantities.
-
 		size_t nCols = m_IPHreeqc.GetSelectedOutputColumnCount();
-		if (nCols != m_vAllCompNames.size())
-			UG_THROW("copy_selected_output_to_ug4s1t: Number of columns in selected output = '" << nCols << "' does not match number of all components!?\n");
 		size_t nRows = m_IPHreeqc.GetSelectedOutputRowCount();
 		size_t row_start = ug4_cell0 + 1;
 		size_t row_end   = ug4_cell1 + 1;
 		
-		if (ug4_cell0 == ug4_cell1) { // quick and ugly
-			row_start = 1;
-			row_end = 1;
-		}
-
-		if (row_start < 1 || row_end >= nRows + 1) {
+		if (nCols != m_vAllCompNames.size())
+			UG_THROW("copy_selected_output_to_ug4s1t: Number of columns in selected output = '" << nCols << "' does not match number of all components!?\n");
+		if (row_start < 1 || row_end >= nRows)
 			UG_LOG("copy_selected_output_to_ug4s1t: row_start = " << row_start << " or row_end = " << row_end << " out of range!\n");
-		}
-		if (m_mAllCompValues.size() != m_numCells + 1)
-			UG_LOG("copy_selected_output_to_ug4s1t: m_mAllCompValues.size() = " << m_mAllCompValues.size() << " != " << m_numCells+1 << " (cells in total, including cell 0)!?\n");
-		
-		if (m_verbosity > 2) UG_LOG("copy_selected_output_to_ug4s1t: row_start = " << row_start << ", row_end = " << row_end << "; number of rows = " << nRows << ", number of cols = " << nCols <<"\n");
 
-		// All other rows contain molalities of all components ==> Store that data in a
-		// temporary vector. A simple 1-D vector is sufficient if one loops
-		// through cols first:
-		//std::vector<number> tmp_conc(row_end-row_start+1);
+		// Rows with ri > 0 contain molalities of all components ==> Store that
+		// data in a temporary map.
+		MapOfNumber tmp_conc_map;
+		
 		for (size_t ri = row_start; ri <= row_end; ++ri) {
-			if (m_verbosity > -1) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
-			MapOfNumber         tmp_conc_map;
-			//if (m_verbosity > 6) UG_LOG("Selected output values while extracting - &(tmp_conc):\t" << &(tmp_conc_map) << " (value pointers, shift " << shift << ")\n");
+			if (m_verbosity > 6) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
 			for (size_t cj = 0; cj < nCols; ++cj) {
 				if (m_verbosity > 6) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
 				if (m_IPHreeqc.GetSelectedOutputValue(ri, cj, &v) == VR_OK) {
-					if (v.type == TT_DOUBLE) { // if should be not necessary - values in the next rows should always be doubles
-						if (m_verbosity > 6) UG_LOG("" << std::scientific << v.dVal << "\t");
+					//if (v.type == TT_DOUBLE) { // if should be not necessary - values in the next rows should always be doubles
+						if (m_verbosity > 8) UG_LOG("" << std::scientific << v.dVal << "\t");
 						tmp_conc_map[m_vAllCompNames[cj]] = v.dVal;
-					}
+					//}
 				}
 				::VarClear(&v);
 			}
-			if (m_verbosity > 6) UG_LOG("\n");
-			if (ug4_cell0 == ug4_cell1)
-				m_mAllCompValues[ug4_cell0] = tmp_conc_map;
-			else
-				m_mAllCompValues[ri-1] = tmp_conc_map;
-			if (m_verbosity > -1) UG_LOG(" done!\n");
+			if (m_verbosity > 8) UG_LOG("\n");
+
+			m_mAllCompValues[ri-1] = tmp_conc_map;
+
+			if (m_verbosity > 6) UG_LOG(" done!\n");
 		}
 
-		if (m_verbosity > -1) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
-	} // end of copy_selected_output_to_ug4s1t
+		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
+	} // end of copy_selected_output_to_ug4s1t (for a range of cells)
+
+	void copy_selected_output_to_ug4s1t(size_t ug4_cell)
+	{
+		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t for cell [" << ug4_cell << "]\n");
+		
+		VAR v;
+		::VarInit(&v);
+
+		size_t nCols = m_IPHreeqc.GetSelectedOutputColumnCount();
+		size_t nRows = m_IPHreeqc.GetSelectedOutputRowCount();
+
+		if (nCols != m_vAllCompNames.size())
+			UG_THROW("copy_selected_output_to_ug4s1t: Number of columns in selected output = '" << nCols << "' does not match number of all components!?\n");
+		if (nRows < 2)
+			UG_THROW("copy_selected_output_to_ug4s1t: Number of rows = '" << nRows << "' is too small!?\n");
+		
+		// Rows with ri > 0 contain molalities of all components ==> Store that
+		// data in a temporary map.
+		MapOfNumber tmp_conc_map;
+
+		size_t ri = 1;
+		if (m_verbosity > 6) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
+		for (size_t cj = 0; cj < nCols; ++cj) {
+			if (m_verbosity > 6) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
+			if (m_IPHreeqc.GetSelectedOutputValue(ri, cj, &v) == VR_OK) {
+				//if (v.type == TT_DOUBLE) { // if should be not necessary - values in the next rows should always be doubles
+					if (m_verbosity > 8) UG_LOG("" << std::scientific << v.dVal << "\t");
+					tmp_conc_map[m_vAllCompNames[cj]] = v.dVal;
+				//}
+			}
+			::VarClear(&v);
+		}
+		if (m_verbosity > 8) UG_LOG("\n");
+
+		m_mAllCompValues[ug4_cell] = tmp_conc_map;
+
+		if (m_verbosity > 6) UG_LOG(" done!\n");
+
+		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
+	} // end of copy_selected_output_to_ug4s1t (for one cell)
 
 	void s1t_fprintf_outflow(size_t step)
 	{
@@ -865,7 +891,6 @@ public:
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
 		gnuplot_outfilename(filename, m_problemname, m_numCells, step);
-
 
 		//	open file
 		FILE* file;
@@ -914,16 +939,16 @@ public:
 	////////////////////////////////////////////////////////////////////////////////
 	int s1t_setup(int n_cells)
 	{
-		// Basic setup for s1t ("transport code"); basic setup for PhreeqC
+		// 0. Basic setup for s1t ("transport code"); basic setup for PhreeqC
 		m_numCells = n_cells;
 		UG_LOG("*** s1t_setup: ***\n")
 		UG_LOG("Setting up a 1-D column of '" << m_numCells << "' cells (cells 1 - " << m_numCells << ", plus one additional cell 0, for realizing inflow conditions).\n");
 
 		if (m_database == NULL)
-			UG_THROW("s1t_setup: database   not defined - call 'set_database()'  before!\n");
+			UG_THROW("s1t_setup: database    not defined - call 'set_database()'   before!\n");
 
 		if (m_inputfile == NULL)
-			UG_THROW("s1t_setup: input file not defined - call 'set_inputfile()' before!\n");
+			UG_THROW("s1t_setup: input file  not defined - call 'set_inputfile()'  before!\n");
 
 		if (m_outputfile == NULL)
 			UG_THROW("s1t_setup: output file not defined - call 'set_outputfile()' before!\n");
@@ -934,13 +959,21 @@ public:
 			UG_THROW("Unable to load database '" << m_database << "'!\n");
 		}
 
+		 // Enable DUMP mechanism (dumping of PhreeqC cell content into string)
+		m_IPHreeqc.SetDumpStringOn(true);
+		if (m_verbosity > 8)
+			UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
+
 
 		// 1. Run PhreeqC for the first time to process its input file; m_inputfile
 		//    is supposed to contain 
 		//    * a block 'SOLUTION 0' defining the boundary (inflow) conditions and
 		//    * a block 'SOLUTION 1' defining the initial solution (for only one cell).
-		//    The block 'SELECTED_OUTPUT' is defined separately - but could probably
-		//    be defined in the input file.
+		//    The block 'SELECTED_OUTPUT' whose execution instructs PhreeqC to output
+		//    its result in a (+/-) compact format (i.e. the "selected output") from
+		//    which it is possible to extract result data and transfer it into the
+		//    transport code is later defined automatically (by method make_selected_output_string()) -
+		//    but could probably also be defined already in the input file (not yet tested!).
 		UG_LOG("\n1.\n Run PhreeqC input file to set initial conditions\n");
 		if (m_IPHreeqc.RunFile(m_inputfile) != 0) {
 			UG_LOG("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
@@ -1000,7 +1033,7 @@ public:
 		// 3. Create initial RUN_CELLS string and run it ==> done in s1t_initialize()
 		//    (in advect.py this is done in function initialize())
 		UG_LOG("\n3.\n Define and run initial 'RUN_CELLS' string\n");
-		make_run_string(m_RunCellsString, 0, 1);
+		make_run_string(m_RunCellsString, 0, 1); // only by running cell 0 and 1 together all nec. components are in the selected output!
 		UG_LOG(m_RunCellsString << "\n");
 
 		if (m_IPHreeqc.RunString(m_RunCellsString.c_str()) != 0) {
@@ -1009,25 +1042,12 @@ public:
 		}
 
 		// Extract component names, as defined by SELECTED_OUTPUT
-		UG_LOG("Size of m_vAllCompNames before extract_comp_nams_from_selected_output(): " << m_vAllCompNames.size() << "\n");
 		extract_comp_nams_from_selected_output(); // this fills m_vAllCompNames in the proper order of keys in PhreeqC's selected output maps!
 
-		UG_LOG("Size of m_vAllCompNames after  extract_comp_nams_from_selected_output(): " << m_vAllCompNames.size() << "\n");
-			
-/* The following should be obsolete now:
-		// Copy component names to vector holding all component names (used as keys
-		// for accessing maps later) and add additional components, as found in PhreeqC's
-		// selected output - TODO: Does these additional components depend on the specific problem?
-		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
-			m_vAllCompNames.push_back(m_vUG4TransportedCompNames[cc]);
-		m_vAllCompNames.push_back("cb");
-		m_vAllCompNames.push_back("H");
-		m_vAllCompNames.push_back("O");
-*/
 		UG_LOG("s1t_setup: Names of all components: ");
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 			UG_LOG("\t" << m_vAllCompNames[cc]);
-		UG_LOG("\n");
+		UG_LOG("\t(" << m_vAllCompNames.size() << " comps in total (as defined in cell 0 and 1))\n");
 
 		// Initialization of ug4-s1t: Create maps holding all concentrations
 		//                            per cell in a row.
@@ -1046,7 +1066,6 @@ public:
 		{
 			key = m_vAllCompNames[cc];
 			
-			//m_mAllCompValues[key]; // Will be done below for second version!
 			m_mUG4InitialValues[key];
 			m_mUG4InflowValues[key];
 		}
@@ -1078,7 +1097,7 @@ public:
 		
 		// 4. Extract concentrations - dictionaries already created in s1t_setup()
 		UG_LOG("\n4.\n Extract concentrations by first  call of copy_selected_output_to_ug4s1t ('RUN_CELLS; -cells 0-1' already executed)\n");
-		copy_selected_output_to_ug4s1t(0, 1,-1); // last parm -1 = "init 1"
+		copy_selected_output_to_ug4s1t(0, 1);
 		if (m_verbosity > 2) {
 			print_ug4s1t_components_for_cell(0);
 			print_ug4s1t_components_for_cell(1);
@@ -1095,62 +1114,13 @@ public:
 			print_ug4s1t_map_of_numbers(m_mUG4InitialValues);
 		}
 		
-/*
-		// 6. Create and run 'task' string (in advect.py this is done in function initialize())
-		UG_LOG("\n6.\n Define and run 'task_str' string with initial condition, 'COPY', 'RUN_CELLS' and 'SELECTED_OUTPUT' commands\n");
-		// First part is content of PhreeqC input file (as used for making "initial conditions")
-		std::string task_str;
-
-		std::stringstream ss;
-		//std::ifstream myfile(m_inputfile); // adding content of input file to the task string appears to be not necessary (only small differences)!
-		//ss << myfile.rdbuf();
-		ss << "\n";
-
-		// Create COPY string and second RUN_CELLS string - UNCLEAR: Is copying necessary now? Is execution of that whole task_str necessary??
-		make_copy_string(m_CopyString,    1, m_numCells);
-		make_run_string(m_RunCellsString, 1, m_numCells);
-
-		// Put everything together
-		ss << m_CopyString.c_str();
-		ss << m_RunCellsString.c_str();
-		//ss << "\n";
-		//ss << m_SelectedOutputString.c_str(); // adding block SELECTED_OUTPUT appears to be not necessary (identical results (if only this block is commented out))
-
-		// ... and finally build task_str and run it
-		task_str.append(ss.str());
-
-		if (m_verbosity > 2) {
-			UG_LOG("\ntask_str:\n");
-			UG_LOG("<quote>\n");
-			UG_LOG(task_str);
-			UG_LOG("\n"); // additional new line for comparison
-			UG_LOG("</quote>\n");
-		}
-		if (m_IPHreeqc.RunString(task_str.c_str()) != 0) {
-			UG_LOG("s1t_initialize: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing task string with initial condition, 'COPY', 'RUN_CELLS' and 'SELECTED_OUTPUT' commands!\n");
-		}
-
-
-		// 7. Extract concentrations again
-		UG_LOG("\n7.\n Extract concentrations by second call of copy_selected_output_to_ug4s1t ('task_str' string already executed)\n");
-		copy_selected_output_to_ug4s1t(0, 1, 0); // last parm 0 = "init 2" - TODO: Necessary? Maximally for cells 0 and 1 - since values of cells 2 - m_numCells are overwritten in step 8.
-		if (m_verbosity > 2) {
-			print_ug4s1t_components_for_cell(0);
-			print_ug4s1t_components_for_cell(1);
-		}
-*/
 		// 8. Copy initial values to all other cells
 		UG_LOG("\n8.\n Set initial values (by copying initial values to all other cells):\n");
 		for (size_t ci = 2; ci <= m_numCells; ++ci) {
 			m_mAllCompValues[ci] = m_mUG4InitialValues;
 		}
 
-		// Create DUMP string and execute it, store DUMP string for each cell in the column
-		m_IPHreeqc.SetDumpStringOn(true); // necessary to enable dumping to string
-		if (m_verbosity >8)
-			UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
-
+		// 9. Create DUMP string and execute it, store DUMP string for each cell in the column
 		make_dump_string(m_DumpString, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
 		if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
 			UG_LOG("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
@@ -1181,8 +1151,8 @@ public:
 	} // End of s1t_initialize()
 	
 	////////////////////////////////////////////////////////////////////////////////
-	// A simple advection algorithm - by shifting content of each cell one cell
-	// to the right
+	// A simple advection algorithm - advect by shifting content of each cell one
+	// cell to the right
 	////////////////////////////////////////////////////////////////////////////////
 	int s1t_advection_step(size_t step)
 	{
@@ -1199,33 +1169,38 @@ public:
 		// Do reaction step for each cell
 		for (size_t ci = 1; ci <= m_numCells; ++ci)
 		{
-			if (m_verbosity > -1) UG_LOG("   process cell " << ci << "...\n");
+			if (m_verbosity > 3) UG_LOG("   process cell " << ci << "...\n");
 
 			if (m_verbosity > 4) {
 				UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
 				print_ug4s1t_components_for_cell(ci);
 			}
 
-			// NOTE: If we use only one PhreeqC cell for doing reactions for every ug4-s1t cells, without the following step exchangers are not correctly considered!!!
-			// Run dump string for cell 'ci' to restore PhreeqC cell content (including EXCHANGE etc. entities) of previous step ...
+			// NOTE: If we use only one PhreeqC cell for doing reactions for every
+			// ug4-s1t cells, without running the DUMP string from previous step
+			// exchangers (and for other problems other reactants) are not
+			// correctly considered!!!
+			// Run dump string for cell 'ci' to restore PhreeqC cell content
+			// (including EXCHANGE etc. entities) of previous step ...
 			if (m_IPHreeqc.RunString(m_vUG4CellsDumpString[ci].c_str()) != 0) {
 				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 			}
 
 			// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
-			// copy solution concentrations from ug4/s1t ==> PhreeqC via SOLUTION_MODIFY 
-			// Construct block SOLUTION_MODIFY for current cell ...
+			// copy solution concentrations from ug4/s1t ==> PhreeqC.
+			// First construct block SOLUTION_MODIFY for current cell ...
 			std::string modify_str;
-			make_solution_modify_string(modify_str, 1, ci); // 1st int: PhreeqC cell index - now there is only one actice PhreeqC cell, 2nd int: ug4 cell index!
+			make_solution_modify_string(modify_str, 1, ci); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
+			                                                // 2nd int: ug4 cell index
 
-			make_run_string(m_RunCellsString,   1); // now there is only one actice PhreeqC cell!
+			make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
 			modify_str.append(m_RunCellsString);
 
-			if (m_verbosity > -1) {
+			if (m_verbosity > 4) {
 				UG_LOG("\nmodify_str:\n");
 				UG_LOG("<quote>\n");
-				UG_LOG("\n"); // additional new line for comparison
+				UG_LOG("\n"); // (additional new line for easier comparison)
 				UG_LOG(modify_str << "\n");
 				UG_LOG("</quote>\n");
 			}
@@ -1234,15 +1209,16 @@ public:
 				UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
 			}
 		
-			// Transfer concentration values from PhreeqC back to ==> s1t
-			// get selected output, return conc values
-			copy_selected_output_to_ug4s1t(ci, ci, step); // now there is only one row of solution data in selected output!
+			// Transfer result values from PhreeqC back to ==> ug4-s1t by
+			// extracting it from selected output:
+			copy_selected_output_to_ug4s1t(ci);
 			if (m_verbosity > 4) {
 				UG_LOG("advect_step: conc after  reaction, step " << step << " \n");
 				print_ug4s1t_components_for_cell(ci);
 			}
 
-			// Finally update DUMP string (i.e. store new PhreeqC cell content into it) for next step:
+			// Finally update DUMP string (i.e. store new PhreeqC cell content
+			// into it) for next step:
 			if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
 				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
