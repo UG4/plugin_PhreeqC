@@ -1,11 +1,12 @@
 /*
- * phreeqc_reaction_v2.h
+ * ug4_phreeqc.h
  *
- *  Created on: 20.11.2015
+ *  Created on: 25.01.2016
  *      Author: Ingo Heppner
- *      Purpose: Second version that resembles the way PhreeqC was coupled to r3t:
- *               1. The PhreeqC module consists of only one cell; that
- *               2. is processed in s1t_advection_step ever and ever again
+ *      Purpose: Realize the "ug4-phreeqc" coupling
+ *               Derived from s1t_phreeqc.h. It resembles the way PhreeqC was coupled to r3t:
+ *                  1. The PhreeqC module consists of only one cell; that
+ *                  2. is processed in s1t_advection_step ever and ever again
  *               ==> only one SOLUTION_MODIFY block for the current cell is
  *               prepared and executed; all other PhreeqC reactants that are not
  *               transported (EXCHANGE etc.) are handled via a DUMP string per cell
@@ -80,8 +81,8 @@ Unclear:
   ==> Currently find(<key>) is used only in a check method that can be called in the beginning!
 */
 
-#ifndef __PHREEQC_REACTION_H__
-#define __PHREEQC_REACTION_H__
+#ifndef __UG4_PHREEQC_H__
+#define __UG4_PHREEQC_H__
 
 // Include IPhreeqC header
 #include  "IPhreeqc.hpp"
@@ -103,7 +104,7 @@ namespace ug{
 
 
 template <typename TAlgebra>
-class PhreeqCReaction  //: public IReaction???<TAlgebra>
+class UG4PhreeqC  //: public IReaction???<TAlgebra>
 {
 
 public:
@@ -126,29 +127,39 @@ private:
 	IPhreeqc m_IPHreeqc;
 
 	// files and names
-	const char* m_database;
-	const char* m_inputfile;
-	const char* m_outputfile;
-	const char* m_problemname;
+	const char* m_PhreeqCDatabase;
+	const char* m_PhreeqCInputfile;
+	const char* m_PhreeqCOutputfile;
+	const char* m_GnuplotFileBasename;
 
 	// Members for an implementation of "ug4-s1t-phreeqc" - a "simple 1-D transport" (s1t)
 	// coupled with PhreeQc, based on ug4 - but not using its dof's, as a proof of concept:
 	// Containers holding names and values of components
 	KeyVector            m_vUG4TransportedCompNames; // Defined by LUA script that defines the whole simulation
 	KeyVector            m_vAllCompNames;   // Names of transported components plus additional PhreeqC comps ("cb", "H", "O", added by PhreeqC (at least for example 11))
-	VecOfMaps            m_mAllCompValues;  // Component values per cell as a map, stored in a vector for all cells 
+	const KeyVector*     m_vUG4OutflowCompNames;   // Names of components whose values should be extracted as outflow
+
+	VecOfMaps            m_vMapOfAllCompValues; // main data structures of ug4-s1t,
+	                                            // holding component values (unknowns)
+	                                            // per cell as a map, stored in a
+	                                            // vector for all cells
+
 	MapOfNumber          m_mUG4InflowValues;
 	MapOfNumber          m_mUG4InitialValues;
-	const KeyVector*     m_vUG4OutflowCompNames;   // Names of components whose values should be extracted as outflow
 	MapOfVectorOfNumbers m_mUG4OutflowValuesOverShifts;
-	VecOfStrings         m_vUG4CellsDumpString; // a vector storing EXCHANGE (and may be further PhreeqC reactants) in raw format for each UG4 cell
+
+	// a vector storing EXCHANGE (and may be further PhreeqC reactants) in raw
+	// format for each UG4 cell
+	VecOfStrings         m_vUG4CellsDumpString;
 	
-	// Some strings that are executed via IPhreeqC's 'RunString()' method (they are currently
-	// created and cleared immediately after usage - need not necessarily be members)
+	// Some strings that are executed via IPhreeqC's 'RunString()' method (they
+	// are currently created and cleared immediately after usage - need not
+	// necessarily be members)
 	std::string m_SelectedOutputString;
 	std::string m_RunCellsString;
-	std::string m_CopyString;
-	std::string m_DumpString; // a single dump string used for constructing a DUMP string
+	std::string m_DumpString; // a single dump string used for constructing DUMP
+	                          // strings (that are  later stored per cell in
+	                          // m_vUG4CellsDumpString)
 	
 	// Some numbers
 	int m_verbosity;
@@ -157,61 +168,59 @@ private:
 
 public:
 
-	PhreeqCReaction() :
-		m_database(NULL),
-		m_inputfile(NULL),
-		m_outputfile(NULL),
-		m_problemname(NULL),
+	UG4PhreeqC() :
+		m_PhreeqCDatabase(NULL),
+		m_PhreeqCInputfile(NULL),
+		m_PhreeqCOutputfile(NULL),
+		m_GnuplotFileBasename(NULL),
 		m_verbosity(0)
 	{
 
 	};
 
-	virtual ~PhreeqCReaction() {
+	virtual ~UG4PhreeqC() {
 	};
 
 	//	Name of this class
-	virtual const char* name() const {return "PhreeqCReaction";}
+	virtual const char* name() const {return "UG4PhreeqC";}
 
 	// Some methods for a "basic problem init":
 	//	Set PhreeqC database
-	void set_database(const char* file) {
-		UG_LOG("PhreeqCReaction:set_database:    Database    '" << file << "' chosen!\n");
-		m_database = file;
+	void set_phreeqc_database(const char* file) {
+		UG_LOG("UG4PhreeqC:set_phreeqc_database:    Database    '" << file << "' chosen!\n");
+		m_PhreeqCDatabase = file;
 	}
 
 	//	Set PhreeqC input file
-	void set_inputfile(const char* file) {
-		UG_LOG("PhreeqCReaction:set_inputfile:   Input file  '" << file << "' chosen!\n");
-		m_inputfile = file;
+	void set_phreeqc_inputfile(const char* file) {
+		UG_LOG("UG4PhreeqC:set_phreeqc_inputfile:   Input file  '" << file << "' chosen!\n");
+		m_PhreeqCInputfile = file;
 	}
 	
 	//	Set PhreeqC output file
-	void set_outputfile(const char* file) {
-		UG_LOG("PhreeqCReaction:set_outputfile:  Output file '" << file << "' chosen!\n");
-		m_outputfile = file;
+	void set_phreeqc_outputfile(const char* file) {
+		UG_LOG("UG4PhreeqC:set_phreeqc_outputfile:  Output file '" << file << "' chosen!\n");
+		m_PhreeqCOutputfile = file;
 	}
 
 	//	Set PhreeqC problem name
-	void set_problemname(const char* name) {
-		UG_LOG("PhreeqCReaction:set_problemname: Problem name '" << name << "' chosen!\n");
-		m_problemname = name;
-	}
-
-	//	Set names of PhreeqC's reactants that are transported by ug4 ("pollutants"
-	//  in reminiscence to the corresponding config file of good ol' RNT). These
-	//  names must match the names defined in the SOLUTION blocks of PhreeqC's
-	//  input file (this is checked in s1t_setup()).
-	void set_pollutants(const char* name) {
-		// get PhreeqC pollutants / reactants
-		std::string compsString(name);
+	void s1t_problem_setup(const char* fname, const char* cmpnames, int ncells) {
+		// Base name of Gnuplot file / DUMP file
+		UG_LOG("UG4PhreeqC:s1t_problem_setup: Base name of Gnuplot file: '" << fname << "'.\n");
+		m_GnuplotFileBasename = fname;
+		
+		// Set names of PhreeqC's reactants that are transported by ug4 ("pollutants"
+		// in reminiscence to the corresponding config file of good ol' RNT). These
+		//  names must match the names defined in the SOLUTION blocks of PhreeqC's
+		//  input file (this is checked in s1t_setup()).
+		std::string compsString(cmpnames);
 		TokenizeString(compsString, m_vUG4TransportedCompNames, ',');
 		if(m_vUG4TransportedCompNames.empty())
 		{
-			UG_THROW("PhreeqCReaction:set_pollutants: Huh - no transported components as reactants for PhreeqC defined???");
+			UG_THROW("UG4PhreeqC:set_pollutants: Huh - no transported components as reactants for PhreeqC defined???");
 			return;
 		} else {
-			UG_LOG("PhreeqCReaction:set_pollutants: Transported components as defined in LUA script:");
+			UG_LOG("UG4PhreeqC:set_pollutants: Transported components as defined in LUA script:");
 			for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
 			{
 				UG_LOG("\t'" << m_vUG4TransportedCompNames[cc].c_str() << "'");
@@ -221,11 +230,14 @@ public:
 
 		m_numTransportedComps = m_vUG4TransportedCompNames.size();
 
+		UG_LOG("UG4PhreeqC:s1t_problem_setup: Construct a column of '" << ncells << "' cells!\n");
+		m_numCells = ncells;
+
 	}
 
 	//	Set verbosity level
 	void set_verbosity(int verblevel) {
-		UG_LOG("PhreeqCReaction:set_verbosity: Set verbosity level to '" << verblevel << "'!\n");
+		UG_LOG("UG4PhreeqC:set_verbosity: Set verbosity level to '" << verblevel << "'!\n");
 		m_verbosity = verblevel;
 	}
 
@@ -273,7 +285,7 @@ public:
 
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
-		gnuplot_outfilename(filename, m_problemname, 0, step);
+		gnuplot_outfilename(filename, m_GnuplotFileBasename, 0, step);
 
 		//	open file
 		FILE* file;
@@ -411,8 +423,8 @@ public:
 
 	//	Init method
 	bool init_phreeqc() {
-		UG_LOG("PhreeqCReaction:init_phreeqc: Please implement me!\n");
-		UG_LOG("Using database '" << m_database << "'!\n");
+		UG_LOG("UG4PhreeqC:init_phreeqc: Please implement me!\n");
+		UG_LOG("Using database '" << m_PhreeqCDatabase << "'!\n");
 
 		//init_phreeqc_candidate(spGridFct, "Ca", NULL, 0.0):
 		return true;
@@ -420,130 +432,9 @@ public:
 
 	//	Run method (used as postprocess routine)
 	bool call_phreeqc() {
-		UG_LOG("PhreeqCReaction:call_phreeqc: Please implement me!\n");
-		UG_LOG("Using database '" << m_database << "'!\n");
+		UG_LOG("UG4PhreeqC:call_phreeqc: Please implement me!\n");
+		UG_LOG("Using database '" << m_PhreeqCDatabase << "'!\n");
 		return true;
-	}
-
-	//	Proof of concept routine: Solve a stand-alone problem of PhreeqC - writes all output into shell
-	int solve_example(void)
-	{
-  
-		if (m_database == NULL)
-			UG_THROW("solve_example: database   not defined - call 'set_database()'  before!\n");
-
-		if (m_IPHreeqc.LoadDatabase(m_database) != 0) {
-			UG_LOG("solve_example: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Unable to load database '" << m_database << "'!\n");
-		}
-  
-		m_IPHreeqc.AccumulateLine("TITLE Example 2.--Temperature dependence of solubility");
-		m_IPHreeqc.AccumulateLine("                  of gypsum and anhydrite             ");
-		// Test: Führt Ein Typo wie "SOLTION" statt "SOLUTION" zu einem Fehler? Antwort: Nein
-		if (m_IPHreeqc.AccumulateLine("SOLUTION 1 Pure water                                 ") != 0) std::cout << "Fehler in phreeqc_example: " << m_IPHreeqc.GetErrorString() << std::endl;;
-		m_IPHreeqc.AccumulateLine("        pH      7.0                                   ");
-		m_IPHreeqc.AccumulateLine("        temp    25.0                                  ");
-		m_IPHreeqc.AccumulateLine("EQUILIBRIUM_PHASES 1                                  ");
-		m_IPHreeqc.AccumulateLine("        Gypsum          0.0     1.0                   ");
-		m_IPHreeqc.AccumulateLine("        Anhydrite       0.0     1.0                   ");
-		m_IPHreeqc.AccumulateLine("REACTION_TEMPERATURE 1                                ");
-		m_IPHreeqc.AccumulateLine("        25.0 75.0 in 51 steps                         ");
-		m_IPHreeqc.AccumulateLine("SELECTED_OUTPUT                                       ");
-		m_IPHreeqc.AccumulateLine("        -file   ex2.sel                               ");
-		m_IPHreeqc.AccumulateLine("        -temperature                                  ");
-		m_IPHreeqc.AccumulateLine("        -si     anhydrite  gypsum                     ");
-		m_IPHreeqc.AccumulateLine("END                                                   ");
-  
-		if (m_IPHreeqc.RunAccumulated() != 0) {
-			UG_LOG("solve_example: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunAccumulated()'!\n");
-		}
-  
-		VAR v;
-		::VarInit(&v);
-  
-		std::cout << "selected-output:" << std::endl;
-		for (int i = 0; i < m_IPHreeqc.GetSelectedOutputRowCount(); ++i) {
-			for (int j = 0; j < m_IPHreeqc.GetSelectedOutputColumnCount(); ++j) {
-				if (m_IPHreeqc.GetSelectedOutputValue(i, j, &v) == VR_OK) {
-					switch (v.type) {
-					case TT_LONG:
-						std::cout << v.lVal << " ";
-						break;
-					case TT_DOUBLE:
-						std::cout << v.dVal << " ";
-						break;
-					case TT_STRING:
-						std::cout << v.sVal << " ";
-						break;
-					case TT_EMPTY:
-						std::cout << "<empty> ";
-						break;
-					case TT_ERROR:
-						std::cout << "<error> ";
-						break;
-					}
-				}
-				::VarClear(&v);
-			}
-			std::cout << std::endl;
-		}
-		return 0;
-	}
-
-	// A second proof of concept, using M_IPHreeqc::RunFile - TODO: Write output into PhreeqC output file instead of the shell!
-	int run_phreeqc_standalone(void)
-	{
-  
-		if (m_database == NULL)
-			UG_THROW("run_phreeqc_standalone: database   not defined - call 'set_database()'  before!\n");
-		
-		if (m_inputfile == NULL)
-			UG_THROW("run_phreeqc_standalone: input file not defined - call 'set_inputfile()' before!\n");
-		
-		if (m_outputfile == NULL)
-			UG_THROW("run_phreeqc_standalone: output file not defined - call 'set_outputfile()' before!\n");
-		
-		if (m_IPHreeqc.LoadDatabase(m_database) != 0) {
-			UG_LOG("run_phreeqc_standalone: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Unable to load database '" << m_database << "'!\n");
-		}
-
-		if (m_IPHreeqc.RunFile(m_inputfile) != 0) {
-			UG_LOG("run_phreeqc_standalone: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunFile(" << m_inputfile << ")'!\n");
-		}
-  
-		VAR v;
-		::VarInit(&v);
-  
-		std::cout << "selected-output:" << std::endl;
-		for (int i = 0; i < m_IPHreeqc.GetSelectedOutputRowCount(); ++i) {
-			for (int j = 0; j < m_IPHreeqc.GetSelectedOutputColumnCount(); ++j) {
-				if (m_IPHreeqc.GetSelectedOutputValue(i, j, &v) == VR_OK) {
-					switch (v.type) {
-					case TT_LONG:
-						std::cout << v.lVal << " ";
-						break;
-					case TT_DOUBLE:
-						std::cout << v.dVal << " ";
-						break;
-					case TT_STRING:
-						std::cout << v.sVal << " ";
-						break;
-					case TT_EMPTY:
-						std::cout << "<empty> ";
-						break;
-					case TT_ERROR:
-						std::cout << "<error> ";
-						break;
-					}
-				}
-				::VarClear(&v);
-			}
-			std::cout << std::endl;
-		}
-		return 0;
 	}
 
 	/*********************************************************************************
@@ -631,7 +522,7 @@ public:
 
 		if (toFile == true) {
 			std::string tmp_str;
-			tmp_str = m_problemname;
+			tmp_str = m_GnuplotFileBasename;
 			
 			// Create dump file name
 			gnuplot_outfilename(filename, tmp_str.append("_dump"), cell, step);
@@ -676,7 +567,7 @@ public:
 	{
 		stringOut.clear();
 
-		MapOfNumber *conc_for_cell_map = &m_mAllCompValues[ug4_cell];
+		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[ug4_cell];
 
 		// Define new solution composition for cell 'ug4_cell' from ug4-s1t conc values
 		number val_cb = (*conc_for_cell_map)["cb"];
@@ -710,12 +601,12 @@ public:
 	void print_ug4s1t_components_for_cell(size_t ug4_cell)
 	{
 		UG_LOG("Selected output values as stored in ug4-s1t (map) for cell " << ug4_cell);
-		UG_LOG(" (" << m_mAllCompValues.size() << " cells in total (including cell 0):\n");
+		UG_LOG(" (" << m_vMapOfAllCompValues.size() << " cells in total (including cell 0):\n");
 
-		print_ug4s1t_map_of_numbers(m_mAllCompValues[ug4_cell]);
+		print_ug4s1t_map_of_numbers(m_vMapOfAllCompValues[ug4_cell]);
 		
 		// a second time, by iterating over component names
-		MapOfNumber *conc_for_cell_map = &(m_mAllCompValues[ug4_cell]);
+		MapOfNumber *conc_for_cell_map = &(m_vMapOfAllCompValues[ug4_cell]);
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++) {
 			number cmp_val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
 			UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
@@ -726,7 +617,7 @@ public:
 	{
 		UG_LOG("Selected output values as stored in ug4-s1t (map) for cell " << ug4_cell << " - access via m_vUG4TransportedCompNames as keys (i.e. only transported components):\n");
 
-		MapOfNumber *conc_for_cell_map = &m_mAllCompValues[ug4_cell];
+		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[ug4_cell];
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
 			number cmp_val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
 			UG_LOG("\t" << m_vUG4TransportedCompNames[cc] << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
@@ -743,7 +634,7 @@ public:
 
 			key = (*keys)[cc];
 			
-			number val = (m_mAllCompValues[ug4_cell])[key];
+			number val = (m_vMapOfAllCompValues[ug4_cell])[key];
 			m_mUG4OutflowValuesOverShifts[key].push_back(val);
 		}
 		m_mUG4OutflowValuesOverShifts["step"].push_back(step);
@@ -781,7 +672,7 @@ public:
 
 	// This method transfers result data from PhreeqC to ug4-s1t:
 	// It extracts PhreeqC SOLUTION data from PhreeqC's "selected output"
-	// and transfers it into ug4-s1t's m_mAllCompValues maps:
+	// and transfers it into ug4-s1t's m_vMapOfAllCompValues maps:
 	// For each cell in the specified range of cells construct a dictionary
 	// where component names are keys, and values are molality values.
 	//
@@ -836,7 +727,7 @@ public:
 			}
 			if (m_verbosity > 8) UG_LOG("\n");
 
-			m_mAllCompValues[ri-1] = tmp_conc_map;
+			m_vMapOfAllCompValues[ri-1] = tmp_conc_map;
 
 			if (m_verbosity > 6) UG_LOG(" done!\n");
 		}
@@ -877,7 +768,7 @@ public:
 		}
 		if (m_verbosity > 8) UG_LOG("\n");
 
-		m_mAllCompValues[ug4_cell] = tmp_conc_map;
+		m_vMapOfAllCompValues[ug4_cell] = tmp_conc_map;
 
 		if (m_verbosity > 6) UG_LOG(" done!\n");
 
@@ -890,7 +781,7 @@ public:
 
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
-		gnuplot_outfilename(filename, m_problemname, m_numCells, step);
+		gnuplot_outfilename(filename, m_GnuplotFileBasename, m_numCells, step);
 
 		//	open file
 		FILE* file;
@@ -937,26 +828,25 @@ public:
 	////////////////////////////////////////////////////////////////////////////////
 	// Setup for PhreeqC (parts) and ug4-s1t - PhreeqC setup is completed in s1t_initialize() - could be united into one method!
 	////////////////////////////////////////////////////////////////////////////////
-	int s1t_setup(int n_cells)
+	int s1t_initialize(void)
 	{
 		// 0. Basic setup for s1t ("transport code"); basic setup for PhreeqC
-		m_numCells = n_cells;
-		UG_LOG("*** s1t_setup: ***\n")
+		UG_LOG("*** s1t_initialize - part I: ***\n")
 		UG_LOG("Setting up a 1-D column of '" << m_numCells << "' cells (cells 1 - " << m_numCells << ", plus one additional cell 0, for realizing inflow conditions).\n");
 
-		if (m_database == NULL)
-			UG_THROW("s1t_setup: database    not defined - call 'set_database()'   before!\n");
+		if (m_PhreeqCDatabase == NULL)
+			UG_THROW("s1t_setup: database    not defined - call 'set_phreeqc_database()'   before!\n");
 
-		if (m_inputfile == NULL)
-			UG_THROW("s1t_setup: input file  not defined - call 'set_inputfile()'  before!\n");
+		if (m_PhreeqCInputfile == NULL)
+			UG_THROW("s1t_setup: input file  not defined - call 'set_phreeqc_inputfile()'  before!\n");
 
-		if (m_outputfile == NULL)
-			UG_THROW("s1t_setup: output file not defined - call 'set_outputfile()' before!\n");
+		if (m_PhreeqCOutputfile == NULL)
+			UG_THROW("s1t_setup: output file not defined - call 'set_phreeqc_outputfile()' before!\n");
 
 		// load PhreeqC database
-		if (m_IPHreeqc.LoadDatabase(m_database) != 0) {
+		if (m_IPHreeqc.LoadDatabase(m_PhreeqCDatabase) != 0) {
 			UG_LOG("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Unable to load database '" << m_database << "'!\n");
+			UG_THROW("Unable to load database '" << m_PhreeqCDatabase << "'!\n");
 		}
 
 		 // Enable DUMP mechanism (dumping of PhreeqC cell content into string)
@@ -965,7 +855,7 @@ public:
 			UG_LOG("s1t_setup: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
 
 
-		// 1. Run PhreeqC for the first time to process its input file; m_inputfile
+		// 1. Run PhreeqC for the first time to process its input file; m_PhreeqCInputfile
 		//    is supposed to contain 
 		//    * a block 'SOLUTION 0' defining the boundary (inflow) conditions and
 		//    * a block 'SOLUTION 1' defining the initial solution (for only one cell).
@@ -975,9 +865,9 @@ public:
 		//    transport code is later defined automatically (by method make_selected_output_string()) -
 		//    but could probably also be defined already in the input file (not yet tested!).
 		UG_LOG("\n1.\n Run PhreeqC input file to set initial conditions\n");
-		if (m_IPHreeqc.RunFile(m_inputfile) != 0) {
+		if (m_IPHreeqc.RunFile(m_PhreeqCInputfile) != 0) {
 			UG_LOG("s1t_setup: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunFile(" << m_inputfile << ")'!\n");
+			UG_THROW("Error executing 'RunFile(" << m_PhreeqCInputfile << ")'!\n");
 		}
 		// Extract list of PhreeqC components. Note: The following list does not (yet)
 		// contain those additional PhreeqC comps ("cb", "H", "O", at least for ex 11)! 
@@ -986,7 +876,7 @@ public:
 		// Perform some checks
 		// (Note: m_IPHreeqc.GetComponentCount()) == phreeqc_cmp_list.size() by definition)
 		UG_LOG("s1t_setup: Check if definitions in PhreeqC's input file '");
-		UG_LOG(m_inputfile << "' and those in LUA script coincide:\n");
+		UG_LOG(m_PhreeqCInputfile << "' and those in LUA script coincide:\n");
 		UG_LOG("           Number of transported components = '" << m_numTransportedComps);
 		UG_LOG("' as defined in PhreeqC's input file ");
 		if (m_numTransportedComps == phreeqc_cmp_list.size()) {
@@ -1080,20 +970,20 @@ public:
 		// One additional element for a column that can be used as abscissa in plotting
 		m_mUG4OutflowValuesOverShifts["step"];
 
-		// For second version with PhreeqC called only for one cell we use a vector of maps:
-		m_mAllCompValues.resize(n_cells+1); // plus 1 for an additional cell 0, for realizing inflow conditions
-		// If vector is filled with empty maps: 	for (size_t ci = 0; ci <= m_numCells; ++ci) {m_mAllCompValues.push_back(MapOfNumber());}
-		// If m_mAllCompValues is a map of maps: for (size_t ci = 0; ci <= m_numCells; ++ci) {m_mAllCompValues[ci];}
+		// A vector of maps, holding all unknowns of ug4-s1t
+		m_vMapOfAllCompValues.resize(m_numCells+1); // plus 1 for an additional cell 0, for realizing inflow conditions
+		// If vector is filled with empty maps: 	for (size_t ci = 0; ci <= m_numCells; ++ci) {m_vMapOfAllCompValues.push_back(MapOfNumber());}
+		// If m_vMapOfAllCompValues is a map of maps: for (size_t ci = 0; ci <= m_numCells; ++ci) {m_vMapOfAllCompValues[ci];}
 
-		m_vUG4CellsDumpString.resize(n_cells+1); // plus 1 for an additional cell 0, for realizing inflow conditions
+		m_vUG4CellsDumpString.resize(m_numCells+1); // plus 1 for an additional cell 0, for realizing inflow conditions
 		
-		return 0;
-	} // End of s1t_setup()
-
-	// Initialization of PhreeqC; initial values copied over to ug4-s1t
-	int s1t_initialize(void)
-	{
-		UG_LOG("*** s1t_initialize: ***\n");
+//		return 0;
+//	} // End of s1t_setup()
+//
+//	// Initialization of PhreeqC; initial values copied over to ug4-s1t
+//	int s1t_initialize(void)
+//	{
+		UG_LOG("*** s1t_initialize - part II: ***\n");
 		
 		// 4. Extract concentrations - dictionaries already created in s1t_setup()
 		UG_LOG("\n4.\n Extract concentrations by first  call of copy_selected_output_to_ug4s1t ('RUN_CELLS; -cells 0-1' already executed)\n");
@@ -1105,8 +995,8 @@ public:
 
 		// 5. Extract inflow and initial values - dictionary entries already created in s1t_setup()
 		UG_LOG("\n5.\n Extract inflow and initial from cell 0 and cell 1 resp., set inflow and initial value maps\n");
-		m_mUG4InflowValues  = m_mAllCompValues[0];
-		m_mUG4InitialValues = m_mAllCompValues[1];
+		m_mUG4InflowValues  = m_vMapOfAllCompValues[0];
+		m_mUG4InitialValues = m_vMapOfAllCompValues[1];
 		if (m_verbosity > 2) {
 			UG_LOG("\n5.1\nInflow values:\n");
 			print_ug4s1t_map_of_numbers(m_mUG4InflowValues);
@@ -1117,7 +1007,7 @@ public:
 		// 8. Copy initial values to all other cells
 		UG_LOG("\n8.\n Set initial values (by copying initial values to all other cells):\n");
 		for (size_t ci = 2; ci <= m_numCells; ++ci) {
-			m_mAllCompValues[ci] = m_mUG4InitialValues;
+			m_vMapOfAllCompValues[ci] = m_mUG4InitialValues;
 		}
 
 		// 9. Create DUMP string and execute it, store DUMP string for each cell in the column
@@ -1133,15 +1023,15 @@ public:
 		// Check
 		/*
 		if (m_verbosity > 2) {
-			UG_LOG("s1t_initialize: Content of m_mAllCompValues after initialization:\n");
+			UG_LOG("s1t_initialize: Content of m_vMapOfAllCompValues after initialization:\n");
 			print_ug4s1t_components_for_cell(0);
-			//UG_LOG("s1t_initialize: Content of m_mAllCompValues after initialization - only transported components:\n");
+			//UG_LOG("s1t_initialize: Content of m_vMapOfAllCompValues after initialization - only transported components:\n");
 			//print_ug4s1t_transported_components_for_cell(0);
 		}
 		*/
 		
 		// Extract values of last cell (outflow values - only transported components)
-		// from map m_mAllCompValues - can be printed by s1t_fprintf_outflow():
+		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
 		extract_outflow_values(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
 
 		//UG_LOG("s1t_initialize: First line of outflow output (TMP):\n");
@@ -1160,10 +1050,10 @@ public:
 		if (m_verbosity > -1) UG_LOG("   s1t_advection_step, step  " << step << " : shift one cell to the right ...");
 		for (size_t ci = m_numCells; ci > 1 ; --ci) {
 			if (m_verbosity > 8) UG_LOG("   Copy cell " << ci-2 << " to cell " << ci -1 << "\n");
-			m_mAllCompValues[ci] = m_mAllCompValues[ci-1];
+			m_vMapOfAllCompValues[ci] = m_vMapOfAllCompValues[ci-1];
 		}
 		// Apply inflow condition:
-		m_mAllCompValues[1] = m_mUG4InflowValues;
+		m_vMapOfAllCompValues[1] = m_mUG4InflowValues;
 		UG_LOG(" done!\n");
 
 		// Do reaction step for each cell
@@ -1190,21 +1080,21 @@ public:
 			// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
 			// copy solution concentrations from ug4/s1t ==> PhreeqC.
 			// First construct block SOLUTION_MODIFY for current cell ...
-			std::string modify_str;
-			make_solution_modify_string(modify_str, 1, ci); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
+			std::string modify_and_run_str;
+			make_solution_modify_string(modify_and_run_str, 1, ci); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
 			                                                // 2nd int: ug4 cell index
 
 			make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
-			modify_str.append(m_RunCellsString);
+			modify_and_run_str.append(m_RunCellsString);
 
 			if (m_verbosity > 4) {
-				UG_LOG("\nmodify_str:\n");
+				UG_LOG("\nmodify_and_run_str:\n");
 				UG_LOG("<quote>\n");
 				UG_LOG("\n"); // (additional new line for easier comparison)
-				UG_LOG(modify_str << "\n");
+				UG_LOG(modify_and_run_str << "\n");
 				UG_LOG("</quote>\n");
 			}
-			if (m_IPHreeqc.RunString(modify_str.c_str()) != 0) {
+			if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
 				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 				UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
 			}
@@ -1227,7 +1117,7 @@ public:
 		}
 
 		// Extract values of last cell (outflow values - only transported components)
-		// from map m_mAllCompValues - can be printed by s1t_fprintf_outflow():
+		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
 		extract_outflow_values(m_numCells, step, m_vUG4OutflowCompNames);
 
 		UG_LOG(" done!\n");
@@ -1243,4 +1133,4 @@ public:
 
 }
 
-#endif /* __PHREEQC_REACTION_H__ */
+#endif /* __UG4_PHREEQC_H__ */

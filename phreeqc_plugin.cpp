@@ -45,7 +45,8 @@
 #include "common/error.h"
 #include <string>
 
-#include "phreeqc_reaction_v2.h"
+#include "s1t_phreeqc.h"
+#include "ug4_phreeqc.h"
 
 using namespace std;
 using namespace ug::bridge;
@@ -203,30 +204,42 @@ static void DomainAlgebra(Registry& reg, string grp)
 	typedef ug::GridFunction<TDomain, TAlgebra> TFct;
 	//typedef typename TAlgebra::vector_type vector_type;
 
-	// 	PhreeqC
+// 	S1TPhreeqC
 	{
-		typedef PhreeqCReaction<TAlgebra> T;
-		string name = string("PhreeqCReaction").append(suffix);
-		reg.add_class_<T>(name, grp, "PhreeqCReaction")
+		typedef S1TPhreeqC<TAlgebra> T;
+		string name = string("S1TPhreeqC").append(suffix);
+		reg.add_class_<T>(name, grp, "S1TPhreeqC")
 			.add_constructor()
-			.add_method("set_database",        &T::set_database)
-			.add_method("set_inputfile",       &T::set_inputfile)
-			.add_method("set_outputfile",      &T::set_outputfile)
-			.add_method("solve_example",       &T::solve_example)
-			.add_method("run_phreeqc_standalone", &T::run_phreeqc_standalone)
-			.add_method("set_problemname",     &T::set_problemname)
-			.add_method("set_pollutants",      &T::set_pollutants)
-			.add_method("set_verbosity",       &T::set_verbosity)
-			.add_method("init_phreeqc",        &T::init_phreeqc)
-			.add_method("call_phreeqc",        &T::call_phreeqc)
-			.add_method("init_phreeqc_candidate", &T::template init_phreeqc_candidate<TFct>)
-			.add_method("s1t_setup",           &T::s1t_setup)
-			.add_method("s1t_initialize",      &T::s1t_initialize)
-			.add_method("s1t_advection_step",  &T::s1t_advection_step)
-			.add_method("s1t_fprintf_outflow", &T::s1t_fprintf_outflow)
-			//.add_method("s1t_run_cell",       &T::s1t_run_cell)
+			.add_method("set_phreeqc_database",  &T::set_phreeqc_database)
+			.add_method("set_phreeqc_inputfile", &T::set_phreeqc_inputfile)
+			.add_method("set_phreeqc_outputfile",&T::set_phreeqc_outputfile)
+			.add_method("solve_example",         &T::solve_example)
+			.add_method("run_phreeqc_standalone",&T::run_phreeqc_standalone)
+			.add_method("set_verbosity",         &T::set_verbosity)
+			.add_method("s1t_problem_setup",     &T::s1t_problem_setup)
+			.add_method("s1t_initialize",        &T::s1t_initialize)
+			.add_method("s1t_advection_step",    &T::s1t_advection_step)
+			.add_method("s1t_fprintf_outflow",   &T::s1t_fprintf_outflow)
 			.set_construct_as_smart_pointer(true);
-		reg.add_class_to_group(name, "PhreeqCReaction", tag);
+		reg.add_class_to_group(name, "S1TPhreeqC", tag);
+	}
+
+// 	UG4PhreeqC
+	{
+		typedef UG4PhreeqC<TAlgebra> T;
+		string name = string("UG4PhreeqC").append(suffix);
+		reg.add_class_<T>(name, grp, "UG4PhreeqC")
+			.add_constructor()
+			.add_method("set_phreeqc_database",  &T::set_phreeqc_database)
+			.add_method("set_phreeqc_inputfile", &T::set_phreeqc_inputfile)
+			.add_method("set_phreeqc_outputfile",&T::set_phreeqc_outputfile)
+			.add_method("set_verbosity",         &T::set_verbosity)
+			.add_method("s1t_problem_setup",     &T::s1t_problem_setup)
+			.add_method("init_phreeqc",          &T::init_phreeqc)
+			.add_method("call_phreeqc",          &T::call_phreeqc)
+			.add_method("init_phreeqc_candidate", &T::template init_phreeqc_candidate<TFct>)
+			.set_construct_as_smart_pointer(true);
+		reg.add_class_to_group(name, "UG4PhreeqC", tag);
 	}
 
 }
