@@ -188,40 +188,39 @@ public:
 	// Some methods for a "basic problem init":
 	//	Set PhreeqC database
 	void set_phreeqc_database(const char* file) {
-		UG_LOG("S1TPhreeqC:set_phreeqc_database:    Database    '" << file << "' chosen!\n");
+		UG_LOG("S1TPhreeqC::set_phreeqc_database:    Database    '" << file << "' chosen!\n");
 		m_PhreeqCDatabase = file;
 	}
 
 	//	Set PhreeqC input file
 	void set_phreeqc_inputfile(const char* file) {
-		UG_LOG("S1TPhreeqC:set_phreeqc_inputfile:   Input file  '" << file << "' chosen!\n");
+		UG_LOG("S1TPhreeqC::set_phreeqc_inputfile:   Input file  '" << file << "' chosen!\n");
 		m_PhreeqCInputfile = file;
 	}
 	
 	//	Set PhreeqC output file
 	void set_phreeqc_outputfile(const char* file) {
-		UG_LOG("S1TPhreeqC:set_phreeqc_outputfile:  Output file '" << file << "' chosen!\n");
+		UG_LOG("S1TPhreeqC::set_phreeqc_outputfile:  Output file '" << file << "' chosen!\n");
 		m_PhreeqCOutputfile = file;
 	}
 
-	//	Set PhreeqC problem name
-	void s1t_problem_setup(const char* fname, const char* cmpnames, int ncells) {
+	//	Setup PhreeqC problem
+	void phreeqc_problem_setup(const char* fname, const char* cmpnames, int ncells) {
 		// Base name of Gnuplot file / DUMP file
-		UG_LOG("S1TPhreeqC:s1t_problem_setup: Base name of Gnuplot file: '" << fname << "'.\n");
+		UG_LOG("S1TPhreeqC::phreeqc_problem_setup: Base name of Gnuplot file: '" << fname << "'.\n");
 		m_GnuplotFileBasename = fname;
 		
 		// Set names of PhreeqC's reactants that are transported by ug4 ("pollutants"
 		// in reminiscence to the corresponding config file of good ol' RNT). These
-		//  names must match the names defined in the SOLUTION blocks of PhreeqC's
-		//  input file (this is checked in s1t_setup()).
+		// names must match the names defined in the SOLUTION blocks of PhreeqC's
+		// input file (this is checked in s1t_setup()).
 		std::string compsString(cmpnames);
 		TokenizeString(compsString, m_vUG4TransportedCompNames, ',');
-		if(m_vUG4TransportedCompNames.empty())
+		if (m_vUG4TransportedCompNames.empty())
 		{
-			UG_THROW("S1TPhreeqC:set_pollutants: Huh - no transported components as reactants for PhreeqC defined???");
-			return;
+			UG_THROW("S1TPhreeqC::phreeqc_problem_setup: Huh - no transported components as reactants for PhreeqC defined???");
 		} else {
-			UG_LOG("S1TPhreeqC:set_pollutants: Transported components as defined in LUA script:");
+			UG_LOG("S1TPhreeqC::phreeqc_problem_setup: Transported components as defined in LUA script:");
 			for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
 			{
 				UG_LOG("\t'" << m_vUG4TransportedCompNames[cc].c_str() << "'");
@@ -231,14 +230,14 @@ public:
 
 		m_numTransportedComps = m_vUG4TransportedCompNames.size();
 
-		UG_LOG("S1TPhreeqC:s1t_problem_setup: Construct a column of '" << ncells << "' cells!\n");
+		UG_LOG("S1TPhreeqC::phreeqc_problem_setup: Construct a column of '" << ncells << "' cells.\n");
 		m_numCells = ncells;
 
 	}
 
 	//	Set verbosity level
 	void set_verbosity(int verblevel) {
-		UG_LOG("S1TPhreeqC:set_verbosity: Set verbosity level to '" << verblevel << "'!\n");
+		UG_LOG("S1TPhreeqC::set_verbosity: Set verbosity level to '" << verblevel << "'!\n");
 		m_verbosity = verblevel;
 	}
 
@@ -326,6 +325,7 @@ public:
 			}
 			std::cout << std::endl;
 		}
+		std::cout << "selected-output - END!" << std::endl;
 		return 0;
 	}
 
@@ -773,12 +773,12 @@ public:
 	} // End of s1t_fprintf_outflow()
 
 	////////////////////////////////////////////////////////////////////////////////
-	// Setup for PhreeqC (parts) and ug4-s1t - PhreeqC setup is completed in s1t_initialize() - could be united into one method!
+	// Initialization of PhreeqC - get rid of ug4-s1t part!
 	////////////////////////////////////////////////////////////////////////////////
-	int s1t_initialize(void)
+	int init_phreeqc(void)
 	{
-		// 0. Basic setup for s1t ("transport code"); basic setup for PhreeqC
-		UG_LOG("*** s1t_initialize - part I: ***\n")
+		UG_LOG("S1TPhreeqC::init_phreeqc: initialization of PhreeqC - part I: ***\n");
+
 		UG_LOG("Setting up a 1-D column of '" << m_numCells << "' cells (cells 1 - " << m_numCells << ", plus one additional cell 0, for realizing inflow conditions).\n");
 
 		if (m_PhreeqCDatabase == NULL)
@@ -867,14 +867,14 @@ public:
 			UG_THROW("Error executing 'RunString(\"SELECTED_OUTPUT ...\")'!\n");
 		}
 
-		// 3. Create initial RUN_CELLS string and run it ==> done in s1t_initialize()
+		// 3. Create initial RUN_CELLS string and run it ==> done in init_phreeqc()
 		//    (in advect.py this is done in function initialize())
 		UG_LOG("\n3.\n Define and run initial 'RUN_CELLS' string\n");
 		make_run_string(m_RunCellsString, 0, 1); // only by running cell 0 and 1 together all nec. components are in the selected output!
 		UG_LOG(m_RunCellsString << "\n");
 
 		if (m_IPHreeqc.RunString(m_RunCellsString.c_str()) != 0) {
-			UG_LOG("s1t_initialize: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+			UG_LOG("init_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 			UG_THROW("Error executing initial RUN_CELLS command!\n");
 		}
 
@@ -892,7 +892,7 @@ public:
 		//    4. Creation of conc dictionary and populating with values by calling get_selected_output
 		//    5. Creation and populating with values of inflow and outflow dictionaries.
 		// But here only dictionary entries for all keys are defined, and values
-		// are added in s1t_initialize()
+		// are added in init_phreeqc()
 		
 		// Create elements of the map for storing all values (Note: Operator []
 		// inserts a new element in the map if the key provided does not match
@@ -924,13 +924,9 @@ public:
 
 		m_vUG4CellsDumpString.resize(m_numCells+1); // plus 1 for an additional cell 0, for realizing inflow conditions
 		
-//		return 0;
-//	} // End of s1t_setup()
-//
-//	// Initialization of PhreeqC; initial values copied over to ug4-s1t
-//	int s1t_initialize(void)
-//	{
-		UG_LOG("*** s1t_initialize - part II: ***\n");
+
+
+		UG_LOG("*** init_phreeqc - part II: ***\n");
 		
 		// 4. Extract concentrations - dictionaries already created in s1t_setup()
 		UG_LOG("\n4.\n Extract concentrations by first  call of copy_selected_output_to_ug4s1t ('RUN_CELLS; -cells 0-1' already executed)\n");
@@ -970,9 +966,9 @@ public:
 		// Check
 		/*
 		if (m_verbosity > 2) {
-			UG_LOG("s1t_initialize: Content of m_vMapOfAllCompValues after initialization:\n");
+			UG_LOG("init_phreeqc: Content of m_vMapOfAllCompValues after initialization:\n");
 			print_ug4s1t_components_for_cell(0);
-			//UG_LOG("s1t_initialize: Content of m_vMapOfAllCompValues after initialization - only transported components:\n");
+			//UG_LOG("init_phreeqc: Content of m_vMapOfAllCompValues after initialization - only transported components:\n");
 			//print_ug4s1t_transported_components_for_cell(0);
 		}
 		*/
@@ -981,11 +977,11 @@ public:
 		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
 		extract_outflow_values(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
 
-		//UG_LOG("s1t_initialize: First line of outflow output (TMP):\n");
+		//UG_LOG("init_phreeqc: First line of outflow output (TMP):\n");
 		//s1t_fprintf_outflow(0);
 		
 		return 0;
-	} // End of s1t_initialize()
+	} // End of init_phreeqc()
 	
 	////////////////////////////////////////////////////////////////////////////////
 	// A simple advection algorithm - advect by shifting content of each cell one
