@@ -1,4 +1,36 @@
 /*
+ * Copyright (c) 2011-2015:  G-CSC, Goethe University Frankfurt
+ * Author: Ingo Heppner
+ * 
+ * This file is part of UG4.
+ * 
+ * UG4 is free software: you can redistribute it and/or modify it under the
+ * terms of the GNU Lesser General Public License version 3 (as published by the
+ * Free Software Foundation) with the following additional attribution
+ * requirements (according to LGPL/GPL v3 §7):
+ * 
+ * (1) The following notice must be displayed in the Appropriate Legal Notices
+ * of covered and combined works: "Based on UG4 (www.ug4.org/license)".
+ * 
+ * (2) The following notice must be displayed at a prominent place in the
+ * terminal output of covered works: "Based on UG4 (www.ug4.org/license)".
+ * 
+ * (3) The following bibliography is recommended for citation and must be
+ * preserved in all covered files:
+ * "Reiter, S., Vogel, A., Heppner, I., Rupp, M., and Wittum, G. A massively
+ *   parallel geometric multigrid solver on hierarchically distributed grids.
+ *   Computing and visualization in science 16, 4 (2013), 151-164"
+ * "Vogel, A., Reiter, S., Rupp, M., Nägel, A., and Wittum, G. UG4 -- a novel
+ *   flexible software system for simulating pde based models on high performance
+ *   computers. Computing and visualization in science 16, 4 (2013), 165-179"
+ * 
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU Lesser General Public License for more details.
+ */
+
+/**
  * ug4_phreeqc.h
  *
  *  Created on: 25.01.2016
@@ -263,7 +295,7 @@ public:
 	
 
 ////////////////////////////////////////////////////////////////////////////////
-// init_phreeqc_candidate - this function is intended as a template for init_phreeqc - or a more general setup method
+// init_phreeqc_ug4 - initialization of ug4 part - should be merged with init_phreeqc_phrq later!
 ////////////////////////////////////////////////////////////////////////////////
 
 /**
@@ -271,16 +303,22 @@ public:
  * Thus, it can only be used if all degrees of freedom are located in the vertices only (e.g. P1
  * finite elements).
  *
+ * It is derived from function Interpolate() (dependance on spInterpolFunction removed) and
+ * InterpolateOnVertices() (which is called from within Interpolate() if bUseP1Interpolation
+ * is false).
+ * Furthermore, this method should handle *all* transported components at once instead of
+ * just one component, as the above underlying functions do.
+ *
  * @param[in] spGridFct					grid function
  * @param[in] subsets					names of subsets where components have to be transferred
  * @param[in] step						step - only for output
  * @param[in] time						time point - only for output
  */
 	template <typename TGridFunction>
-	void init_phreeqc_candidate(SmartPtr<TGridFunction> spGridFct,
-								const char* subsets,
-								size_t step,
-								number time)
+	void init_phreeqc_ug4(SmartPtr<TGridFunction> spGridFct,
+						  const char* subsets,
+						  size_t step,
+						  number time)
 	{
 
 		// Create output filename - for output in "Gnuplot" format
@@ -291,10 +329,10 @@ public:
 		FILE* file;
 		file = fopen(filename.c_str(), "w");
 		if (file == NULL)
-			UG_THROW("# init_phreeqc_candidate: Cannot print to file.");
+			UG_THROW("# init_phreeqc_ug4: Cannot print to file.");
 
 		// 	Write to file
-		fprintf(file, "# init_phreeqc_candidate:\n");
+		fprintf(file, "# init_phreeqc_ug4:\n");
 		fprintf(file, "# timestep: %4lu, time = %g \n", step, time);
 		fprintf(file, "# Format:\n");
 		fprintf(file, "# 'x' \t 'y' \t");
@@ -308,7 +346,7 @@ public:
 		bool bUseP1Interpolation = false;
 		bool bAllowManyfoldInterpolation = false; // TODO: Get rid of these boolean variables
 
-		UG_LOG("init_phreeqc_candidate: Check for components:");
+		UG_LOG("init_phreeqc_ug4: Check for components:");
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
 		{
 // Copied from Interpolate() - which is intended to handle only one component, while this method should handle all components!
@@ -341,7 +379,7 @@ public:
 			ssGrp.add(TokenizeString(subsets));
 			if(!bAllowManyfoldInterpolation)
 				if(!SameDimensionsInAllSubsets(ssGrp))
-					UG_THROW("init_phreeqc_candidate: Subsets '"<<subsets<<"' do not have same dimension."
+					UG_THROW("init_phreeqc_ug4: Subsets '"<<subsets<<"' do not have same dimension."
 							 "Can not integrate on subsets of different dimensions.");
 		}
 		else
@@ -353,7 +391,7 @@ public:
 		}
 
 		if(!bUseP1Interpolation)
-			UG_THROW("init_phreeqc_candidate: Currently implemented for dofs located on vertices only!");
+			UG_THROW("init_phreeqc_ug4: Currently implemented for dofs located on vertices only!");
 // Copied from Interpolate() - End
 
 //	domain type and position_type
@@ -368,7 +406,7 @@ public:
 		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
 
 		// loop subsets
-		UG_LOG(" init_phreeqc_candidate: Write PhreeqC data to file '" << filename.c_str() << "' ...");
+		UG_LOG(" init_phreeqc_ug4: Write PhreeqC data to file '" << filename.c_str() << "' ...");
 		for (size_t i = 0; i < ssGrp.size(); ++i)
 		{
 			//	get subset index
@@ -419,7 +457,7 @@ public:
 		fclose(file);
 
 		
-	} // End of init_phreeqc_candidate()
+	} // End of init_phreeqc_ug4()
 
 
 	/*********************************************************************************
@@ -813,7 +851,7 @@ public:
 	////////////////////////////////////////////////////////////////////////////////
 	// Initialization of PhreeqC - get rid of ug4-s1t part!
 	////////////////////////////////////////////////////////////////////////////////
-	int init_phreeqc(void)
+	int init_phreeqc_phrq(void)
 	{
 		UG_LOG("UG4PhreeqC::init_phreeqc: initialization of PhreeqC - part I: ***\n");
 
@@ -1018,93 +1056,79 @@ public:
 		//UG_LOG("init_phreeqc: First line of outflow output (TMP):\n");
 		//s1t_fprintf_outflow(0);
 		
-		//init_phreeqc_candidate(spGridFct, "Ca", NULL, 0.0):
+		//init_phreeqc_ug4(spGridFct, "Ca", NULL, 0.0):
 
 		return 0;
 	} // End of init_phreeqc()
 	
 	////////////////////////////////////////////////////////////////////////////////
-	// A simple advection algorithm - advect by shifting content of each cell one
-	// cell to the right
+	// Call PhreeqC as a postprocess after each time step
 	////////////////////////////////////////////////////////////////////////////////
 	//	Run method (used as postprocess routine)
 	bool call_phreeqc() {
-		UG_LOG("UG4PhreeqC::call_phreeqc: Please implement me!\n");
-		UG_LOG("Using database '" << m_PhreeqCDatabase << "'!\n");
+		UG_LOG("PhreeqCReaction:call_phreeqc: Please implement me!\n");
 		return true;
 	}
 
-	int s1t_advection_step(size_t step)
+	//	Run method (used as postprocess routine)
+	int call_phreeqc_per_cell(size_t ci, size_t step)
 	{
-		// Do advection step by simply shifting values from left to right
-		if (m_verbosity > -1) UG_LOG("   s1t_advection_step, step  " << step << " : shift one cell to the right ...");
-		for (size_t ci = m_numCells; ci > 1 ; --ci) {
-			if (m_verbosity > 8) UG_LOG("   Copy cell " << ci-2 << " to cell " << ci -1 << "\n");
-			m_vMapOfAllCompValues[ci] = m_vMapOfAllCompValues[ci-1];
+		// Do reaction step for cell 'ci'
+		if (m_verbosity > 3) UG_LOG("   process cell " << ci << "...\n");
+
+		if (m_verbosity > 4) {
+			UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
+			print_ug4s1t_components_for_cell(ci);
 		}
-		// Apply inflow condition:
-		m_vMapOfAllCompValues[1] = m_mUG4InflowValues;
-		UG_LOG(" done!\n");
 
-		// Do reaction step for each cell
-		for (size_t ci = 1; ci <= m_numCells; ++ci)
-		{
-			if (m_verbosity > 3) UG_LOG("   process cell " << ci << "...\n");
+		// NOTE: If we use only one PhreeqC cell for doing reactions for every
+		// ug4-s1t cells, without running the DUMP string from previous step
+		// exchangers (and for other problems other reactants) are not
+		// correctly considered!!!
+		// Run dump string for cell 'ci' to restore PhreeqC cell content
+		// (including EXCHANGE etc. entities) of previous step ...
+		if (m_IPHreeqc.RunString(m_vUG4CellsDumpString[ci].c_str()) != 0) {
+			UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+		}
 
-			if (m_verbosity > 4) {
-				UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
-				print_ug4s1t_components_for_cell(ci);
-			}
+		// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
+		// copy solution concentrations from ug4/s1t ==> PhreeqC.
+		// First construct block SOLUTION_MODIFY for current cell ...
+		std::string modify_and_run_str;
+		make_solution_modify_string(modify_and_run_str, 1, ci); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
+			                                                    // 2nd int: ug4 cell index
 
-			// NOTE: If we use only one PhreeqC cell for doing reactions for every
-			// ug4-s1t cells, without running the DUMP string from previous step
-			// exchangers (and for other problems other reactants) are not
-			// correctly considered!!!
-			// Run dump string for cell 'ci' to restore PhreeqC cell content
-			// (including EXCHANGE etc. entities) of previous step ...
-			if (m_IPHreeqc.RunString(m_vUG4CellsDumpString[ci].c_str()) != 0) {
-				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-			}
+		make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
+		modify_and_run_str.append(m_RunCellsString);
 
-			// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
-			// copy solution concentrations from ug4/s1t ==> PhreeqC.
-			// First construct block SOLUTION_MODIFY for current cell ...
-			std::string modify_and_run_str;
-			make_solution_modify_string(modify_and_run_str, 1, ci); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
-			                                                // 2nd int: ug4 cell index
-
-			make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
-			modify_and_run_str.append(m_RunCellsString);
-
-			if (m_verbosity > 4) {
-				UG_LOG("\nmodify_and_run_str:\n");
-				UG_LOG("<quote>\n");
-				UG_LOG("\n"); // (additional new line for easier comparison)
-				UG_LOG(modify_and_run_str << "\n");
-				UG_LOG("</quote>\n");
-			}
-			if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
-				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-				UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
-			}
+		if (m_verbosity > 4) {
+			UG_LOG("\nmodify_and_run_str:\n");
+			UG_LOG("<quote>\n");
+			UG_LOG("\n"); // (additional new line for easier comparison)
+			UG_LOG(modify_and_run_str << "\n");
+			UG_LOG("</quote>\n");
+		}
+		if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
+			UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+			UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
+		}
 		
-			// Transfer result values from PhreeqC back to ==> ug4-s1t by
-			// extracting it from selected output:
-			copy_selected_output_to_ug4s1t(ci);
-			if (m_verbosity > 4) {
-				UG_LOG("advect_step: conc after  reaction, step " << step << " \n");
-				print_ug4s1t_components_for_cell(ci);
-			}
-
-			// Finally update DUMP string (i.e. store new PhreeqC cell content
-			// into it) for next step:
-			if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
-				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-			}
-			m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
+		// Transfer result values from PhreeqC back to ==> ug4-s1t by
+		// extracting it from selected output:
+		copy_selected_output_to_ug4s1t(ci);
+		if (m_verbosity > 4) {
+			UG_LOG("advect_step: conc after  reaction, step " << step << " \n");
+			print_ug4s1t_components_for_cell(ci);
 		}
+
+		// Finally update DUMP string (i.e. store new PhreeqC cell content
+		// into it) for next step:
+		if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
+			UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+		}
+		m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
 
 		// Extract values of last cell (outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
@@ -1113,7 +1137,7 @@ public:
 		UG_LOG(" done!\n");
 
 		return 0;
-	} // End of s1t_advection_step()
+	} // End of call_phreeqc()
 	
 //private:
 //protected:

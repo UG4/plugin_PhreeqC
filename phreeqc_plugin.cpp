@@ -235,9 +235,9 @@ static void DomainAlgebra(Registry& reg, string grp)
 			.add_method("set_phreeqc_outputfile",&T::set_phreeqc_outputfile)
 			.add_method("set_verbosity",         &T::set_verbosity)
 			.add_method("phreeqc_problem_setup", &T::phreeqc_problem_setup)
-			.add_method("init_phreeqc",          &T::init_phreeqc)
+			.add_method("init_phreeqc_phrq",     &T::init_phreeqc_phrq)
+			.add_method("init_phreeqc_ug4",      &T::template init_phreeqc_ug4<TFct>)
 			.add_method("call_phreeqc",          &T::call_phreeqc)
-			.add_method("init_phreeqc_candidate", &T::template init_phreeqc_candidate<TFct>)
 			.set_construct_as_smart_pointer(true);
 		reg.add_class_to_group(name, "UG4PhreeqC", tag);
 	}
