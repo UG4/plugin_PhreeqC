@@ -1,0 +1,11 @@
+# .gitignore sample 
+###################
+
+# ignore all files in this dir ...
+*
+
+# ... except for this one ...
+!.gitignore
+
+# ... and the example CMakeLists.txt file:
+!CMakeLists_iphreeqc-3.3.5.txt

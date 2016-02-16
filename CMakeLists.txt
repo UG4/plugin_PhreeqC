@@ -49,7 +49,8 @@ set(SOURCES	phreeqc_plugin.cpp phreeqc_reaction.h)
 # Specify the path to the IPhreeqC package (downloadable from e.g.
 # ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.2-10335.tar.gz):
 
-set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.2-10335)
+#set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.2-10335)
+set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.5-10806)
 
 # TODO: Make PhreeqC installable by 'uginstall', and make path to PhreeqC
 # configurable via CMake parameter - detect path to the PhreeqC-Library:
