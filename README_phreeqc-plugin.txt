@@ -1,3 +1,6 @@
+TODO (15022016): Ablauf evt. auch noch auf cekon ausprobieren!
+
+
 ################################################################################
 Begin: 13.11.2015
 Author: Ingo Heppner, Ingo.Heppner@gcsc.uni-frankfurt.de
@@ -17,14 +20,19 @@ IPhreeqC is delivered with a CMakeLists.txt file for building IPhreeqC under
 Windows. It turned out that it can, with a few modification, be used under
 MacOS X too.
 
-Currently building IPhreeqC is only tested under Mac OS X 10.9.5 only so far,
-using CMake 3.3.2 (command line version installed via MacPorts; GUI version
-(CMake.app) downloaded from
+Currently building IPhreeqC is tested under Mac OS X 10.9.5 only so far, using
+CMake 3.3.2 (the command line tool is installed via MacPorts; a GUI version of
+CMake (CMake.app) is available from
 http://www.cmake.org/files/dev/cmake-3.3.20150715-g64d13-Darwin-universal.dmg).
 
 ################################################################################
+Prerequisites:
+ug4 and (in particular) plugin PhreeqC is installed, environment variable
+$UG4_ROOT, containing the path to ug4's top level directory, is defined.
+
+
 0. Download of IPhreeqC (adapt version and revision number accordingly):
-################################################################################
+================================================================================
 
 ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.2-10335.tar.gz
 
@@ -32,55 +40,91 @@ Documentation:
 ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/README.IPhreeqc.10335.TXT
 
 Installation of IPhreeqC:
-Unzip and unpack the TAR ball into (or move the folder to) directory
-'plugins/PhreeqC/externals/' (just below your ug4 main directory, i.e. $UG4_ROOT)
+Unzip and unpack the TAR ball into (or move the already unpacked folder to)
+directory '$UG4_ROOT/plugins/PhreeqC/externals/'.
 
-Remark: Maybe there is a better place for such stuff, but this is the place where
-currently CMake looks for IPhreeqC library when configuring the build process of
+Result: Now a folder
+$UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.5-10806/
+exists.
+
+Remark:
+Maybe there is a better place for that stuff, but this is the place where CMake
+currently looks for the IPhreeqC library when configuring the build process of
 ug4!
 
 ################################################################################
-1. Configuring IPhreeqC:
+Configuring IPhreeqC:
 ################################################################################
+The build process of IPhreeqC is configured by CMake, controlled by a file
+'CMakeLists.txt' contained in IPhreeqC's top level directory. The following
+modifications appeared to be necessary for Mac OS X - feel free to add
+modificatons according to the needs of your system:
 
-1.1 Add the following two blocks to IPhreeqC's CMakeLists.txt (top level directory):
+1. Add the following blocks to IPhreeqC's CMakeLists.txt (contained in its
+top level directory):
+================================================================================
 
-# 1. Added to get rid of "CMake Warning (dev):  Policy CMP0042 is not set ..." when generating:
-if(APPLE)
+1.1 Just before the line '# overide docdir on windows':
+
+# 1. To get rid of "CMake Warning (dev):  Policy CMP0042 is not set ..." on Mac OS X:
+if(APPLE AND BUILD_SHARED_LIBS)
   set(CMAKE_MACOSX_RPATH ON)
 endif()
 
-# 2. Added to get rid of "illegal character encoding in string literal" warnings
-# (which is due to limitations of clang compared to "real" gcc,
-# cf. http://stackoverflow.com/questions/23666809/clang-encoding-warning), e.g.
-# "... print.cpp:1470:67: warning: illegal character encoding in string literal [-Winvalid-source-encoding]"):
+1.2 Just before the block 'SET(IPhreeqc_Headers ...)':
+
+# 2. To get rid of "illegal character encoding in string literal" warnings
+# (which is due to limitations of clang compared to "real" gcc, cf.
+# http://stackoverflow.com/questions/23666809/clang-encoding-warning),
+# e.g. "... print.cpp:1470:67: warning: illegal character encoding in string
+# literal [-Winvalid-source-encoding]"):
 if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
   target_compile_definitions(IPhreeqc PUBLIC NO_UTF8_ENCODING)
 endif ()
 
+TODO: Is there a cure for the warnings one gets between 90% and 91% of compilation?
+I.e.
+"clang: warning: treating 'c' input as 'c++' when in C++ mode, this behavior is deprecated"
+and
+"/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/ranlib: \
+                                 file: libIPhreeqcd.a(ChartHandler.cpp.o) has no symbols"
 
-1.2 Create a build directory, e.g.
+RESULT:
+A copy of the so modified 'CMakeLists.txt' is provided in $UG4_ROOT/plugins/PhreeqC/externals/:
+File 'CMakeLists_iphreeqc-3.3.5.txt'.
 
+Copy it from there into your copy of IPhreeqC as 'CMakeLists.txt' (i.e. without
+version number):
+
+cd $UG4_ROOT/plugins/PhreeqC/externals/
+cp CMakeLists_iphreeqc-3.3.5.txt iphreeqc-3.3.5-10806/CMakeLists.txt
+
+NOTE:
+If you have installed another version of IphreeqC best is to *merge*
+file 'CMakeLists_iphreeqc-3.3.5.txt' into the *existing* 'CMakeLists.txt' of
+that package (using a diff tool, e.g. ediff in emacs)!
+
+
+2. Create a build directory in the top level directory of IPhreeqC, eg. 'build/':
+================================================================================
+cd $UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.5-10806/
 mkdir build
 
-Complete path of this directory according to these instructions:
-$UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.2-10335/build
-
-
-1.3 Run CMake from command line, e.g for a static debug build:
+3. Actually configure IPhreeqC (here: Debug build of a static library ('*.a'):
+================================================================================
+cd build/
 cmake -DBUILD_SHARED_LIBS:BOOL="0" -DCMAKE_BUILD_TYPE:STRING="Debug" ..
 
 ################################################################################
-2. Build IPhreeqC library:
+Building IPhreeqC:
 ################################################################################
-
-Then execute
+Execute 'make' in the build directory
 
 make
 
 Result with the above settings: A library has been build:
 
-$UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.2-10335/build/libIPhreeqcd.a
+$UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.5-10806/build/libIPhreeqcd.a
 
 
 To build a shared library instead (also with debug info) simply execute:
@@ -88,26 +132,35 @@ cmake -DBUILD_SHARED_LIBS:BOOL="1" -DCMAKE_BUILD_TYPE:STRING="Debug" ..
 make
 
 ################################################################################
-3. Build PhreeqC plugin that links in the PhreeqC library:
+Building ug4 with PhreeqC plugin
 ################################################################################
+1. Edit $UG4_ROOT/plugins/PhreeqC/CMakeLists.txt to point to your IPhreeqC
+version. I.e. set the CMake variable 'PHREEQC_ROOT_PATH' appropriately.
 
-Go to your ug4 build directory and execute CMake with parameter '-DPhreeqC=ON' to
-enable the PhreeqC plugin, e.g.:
+For the IPhreeqC version from above (line 53 of above CMakeLists.txt):
+set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.5-10806)
 
-cmake -DDIM="1;2" -DCPU=1 \
+2. Go to your ug4 build directory and execute CMake with at least parameter
+'-DPhreeqC=ON' to enable the PhreeqC plugin, e.g.:
+
+cd $UG4_ROOT
+mkdir build # (if not already existing)
+cd build
+
+# Cmake options as of 06012016:
+cmake -DDIM="2" -DCPU=1 \
       -DDEBUG=ON -DDEBUG_LOGS=ON \
       -DSTATIC_BUILD=ON \
-      -DConvectionDiffusion=ON -DPhreeqC=ON ..
+      -DSuperLU=ON \
+      -DConvectionDiffusion=ON -Dd3f=ON -DPhreeqC=ON ..
 
-Then execute
+3. Then execute make, e.g.
 
-make
+make -j2
 
 ################################################################################
 4. Go to ug4's bin directory and run ugshell with a PhreeqC script, e.g:
 ################################################################################
 
 cd ../bin/
-ugshell -ex ../apps/conv_diff/phreeqc_ex11.lua -logtofile phreeqc_ex11.log -verb
-
-TODO: Provide this script!
+ugshell -ex ../apps/d3f_app/phreeqc/test_phreeqc_plugin.lua -logtofile test_phreeqc_plugin_example11_nCells40.log 
