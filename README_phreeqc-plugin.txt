@@ -148,7 +148,7 @@ mkdir build # (if not already existing)
 cd build
 
 # Cmake options as of 06012016:
-cmake -DDIM="2" -DCPU=1 \
+cmake -DDIM="1;2" -DCPU=1 \
       -DDEBUG=ON -DDEBUG_LOGS=ON \
       -DSTATIC_BUILD=ON \
       -DSuperLU=ON \

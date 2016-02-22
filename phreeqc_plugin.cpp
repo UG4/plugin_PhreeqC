@@ -195,19 +195,19 @@ template <typename TDomain, typename TAlgebra>
 static void DomainAlgebra(Registry& reg, string grp)
 {
 //	useful defines
-	string suffix = GetDomainAlgebraSuffix<TDomain,TAlgebra>();
+	string domAlgSuffix = GetDomainAlgebraSuffix<TDomain,TAlgebra>();
 	string tag = GetDomainAlgebraTag<TDomain,TAlgebra>();
-
+	//static const int dim = TDomain::dim;
+	string dimSuffix = GetDimensionSuffix<TDomain::dim>();
 
 //	typedefs
-	//static const int dim = TDomain::dim;
 	typedef ug::GridFunction<TDomain, TAlgebra> TFct;
 	//typedef typename TAlgebra::vector_type vector_type;
 
 // 	S1TPhreeqC
 	{
 		typedef S1TPhreeqC<TAlgebra> T;
-		string name = string("S1TPhreeqC").append(suffix);
+		string name = string("S1TPhreeqC").append(dimSuffix).append(domAlgSuffix);
 		reg.add_class_<T>(name, grp, "S1TPhreeqC")
 			.add_constructor()
 			.add_method("set_phreeqc_database",  &T::set_phreeqc_database)
@@ -227,8 +227,8 @@ static void DomainAlgebra(Registry& reg, string grp)
 // 	UG4PhreeqC
 	{
 		typedef UG4PhreeqC<TAlgebra> T;
-		string name = string("UG4PhreeqC").append(suffix);
-		reg.add_class_<T>(name, grp, "UG4PhreeqC")
+		string name2 = string("UG4PhreeqC").append(dimSuffix).append(domAlgSuffix);
+		reg.add_class_<T>(name2, grp, "UG4PhreeqC")
 			.add_constructor()
 			.add_method("set_phreeqc_database",  &T::set_phreeqc_database)
 			.add_method("set_phreeqc_inputfile", &T::set_phreeqc_inputfile)
@@ -239,7 +239,7 @@ static void DomainAlgebra(Registry& reg, string grp)
 			.add_method("init_phreeqc_ug4",      &T::template init_phreeqc_ug4<TFct>)
 			.add_method("call_phreeqc",          &T::call_phreeqc)
 			.set_construct_as_smart_pointer(true);
-		reg.add_class_to_group(name, "UG4PhreeqC", tag);
+		reg.add_class_to_group(name2, "UG4PhreeqC", tag);
 	}
 
 }
