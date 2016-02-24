@@ -1,6 +1,3 @@
-TODO (15022016): Ablauf evt. auch noch auf cekon ausprobieren!
-
-
 ################################################################################
 Begin: 13.11.2015
 Author: Ingo Heppner, Ingo.Heppner@gcsc.uni-frankfurt.de
@@ -30,14 +27,36 @@ Prerequisites:
 ug4 and (in particular) plugin PhreeqC is installed, environment variable
 $UG4_ROOT, containing the path to ug4's top level directory, is defined.
 
+Essentially (with packages on github and on quadruped available; for the latter do
+'ughub addsource quadruped gitolite@quadruped.gcsc.uni-frankfurt.de:ug4-packages'):
+
+1. Clone ug4 by doing e.g.
+cd $HOME
+mkdir ug4
+cd ug4
+ughub init
+2. Install the following packages:
+ughub install ConvectionDiffusion
+ughub install conv_diff_app
+ughub install d3f_app
+ughub install PhreeqC
+(Further packages are installed too, if required by those packages.)
+
 
 0. Download of IPhreeqC (adapt version and revision number accordingly):
 ================================================================================
 
-ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.2-10335.tar.gz
+Platforms:
+* Linux and Mac OS X:
+  ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.5-10806.tar.gz
+
+* Windows:
+  ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.5-10806.zip
+
 
 Documentation:
 ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/README.IPhreeqc.10335.TXT
+
 
 Installation of IPhreeqC:
 Unzip and unpack the TAR ball into (or move the already unpacked folder to)
@@ -148,7 +167,7 @@ mkdir build # (if not already existing)
 cd build
 
 # Cmake options as of 06012016:
-cmake -DDIM="1;2" -DCPU=1 \
+cmake -DDIM="2" -DCPU=1 \
       -DDEBUG=ON -DDEBUG_LOGS=ON \
       -DSTATIC_BUILD=ON \
       -DSuperLU=ON \
