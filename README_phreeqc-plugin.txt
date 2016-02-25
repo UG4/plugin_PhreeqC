@@ -17,9 +17,10 @@ IPhreeqC is delivered with a CMakeLists.txt file for building IPhreeqC under
 Windows. It turned out that it can, with a few modification, be used under
 MacOS X too.
 
-Currently building IPhreeqC is tested under Mac OS X 10.9.5 only so far, using
-CMake 3.3.2 (the command line tool is installed via MacPorts; a GUI version of
-CMake (CMake.app) is available from
+Currently building IPhreeqC is tested under Mac OS X 10.9.5 and Linux so far.
+Under Mac OSX CMake 3.3.2 as a command line tool was used (installed via
+MacPorts).
+A GUI version of CMake (CMake.app under Mac OS X) is available from
 http://www.cmake.org/files/dev/cmake-3.3.20150715-g64d13-Darwin-universal.dmg).
 
 ################################################################################
@@ -27,24 +28,45 @@ Prerequisites:
 ug4 and (in particular) plugin PhreeqC is installed, environment variable
 $UG4_ROOT, containing the path to ug4's top level directory, is defined.
 
-Essentially (with packages on github and on quadruped available; for the latter do
-'ughub addsource quadruped gitolite@quadruped.gcsc.uni-frankfurt.de:ug4-packages'):
+Essentially (with packages on github and on quadruped available):
 
 1. Clone ug4 by doing e.g.
 cd $HOME
 mkdir ug4
 cd ug4
+
 ughub init
+ughub addsource quadruped gitolite@quadruped.gcsc.uni-frankfurt.de:ug4-packages
+
+
 2. Install the following packages:
-ughub install ConvectionDiffusion
-ughub install conv_diff_app
 ughub install d3f_app
 ughub install PhreeqC
-(Further packages are installed too, if required by those packages.)
+
+Further packages required by these packages are installed automatically
+(especially 'ugcore' and the 'd3f' plugin).
+'d3f_app' also contains LUA scripts for working with the PhreeqC plugin.
+
+Result:
+ls plugins/
+ConvectionDiffusion  d3f  LevelSet  PhreeqC  SuperLU
+
+ls apps/
+d3f_app
 
 
-0. Download of IPhreeqC (adapt version and revision number accordingly):
-================================================================================
+3. Download IPhreeqC into plugin folder, sub folder externals/:
+
+$UG4_ROOT/plugins/PhreeqC/externals/
+
+Then build IPhreeqC, and then ug4, see next steps!
+
+################################################################################
+Download of IPhreeqC (adapt version and revision number accordingly):
+################################################################################
+
+Short documentation:
+ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/README.IPhreeqc.10335.TXT
 
 Platforms:
 * Linux and Mac OS X:
@@ -53,14 +75,8 @@ Platforms:
 * Windows:
   ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.5-10806.zip
 
-
-Documentation:
-ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/README.IPhreeqc.10335.TXT
-
-
-Installation of IPhreeqC:
-Unzip and unpack the TAR ball into (or move the already unpacked folder to)
-directory '$UG4_ROOT/plugins/PhreeqC/externals/'.
+After downloading unzip / unpack the TAR ball / zip file into (or move the already
+unpacked folder to) directory '$UG4_ROOT/plugins/PhreeqC/externals/'.
 
 Result: Now a folder
 $UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.5-10806/
@@ -75,9 +91,15 @@ ug4!
 Configuring IPhreeqC:
 ################################################################################
 The build process of IPhreeqC is configured by CMake, controlled by a file
-'CMakeLists.txt' contained in IPhreeqC's top level directory. The following
-modifications appeared to be necessary for Mac OS X - feel free to add
-modificatons according to the needs of your system:
+'CMakeLists.txt' contained in IPhreeqC's top level directory.
+
+It turned out that it can be used without modification to compile IPhreeqC on
+Linux, and should so also for windows.
+
+
+For Mac OS X the following modifications appeared to be necessary - if nec.
+add modifications according to the needs of your system (and please let us know
+about these modifications):
 
 1. Add the following blocks to IPhreeqC's CMakeLists.txt (contained in its
 top level directory):
@@ -120,7 +142,7 @@ cp CMakeLists_iphreeqc-3.3.5.txt iphreeqc-3.3.5-10806/CMakeLists.txt
 
 NOTE:
 If you have installed another version of IphreeqC best is to *merge*
-file 'CMakeLists_iphreeqc-3.3.5.txt' into the *existing* 'CMakeLists.txt' of
+file 'CMakeLists_iphreeqc-3.3.5.txt' with the 'CMakeLists.txt' delivered with
 that package (using a diff tool, e.g. ediff in emacs)!
 
 
@@ -147,17 +169,20 @@ $UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.5-10806/build/libIPhreeqcd.a
 
 
 To build a shared library instead (also with debug info) simply execute:
+
 cmake -DBUILD_SHARED_LIBS:BOOL="1" -DCMAKE_BUILD_TYPE:STRING="Debug" ..
 make
 
 ################################################################################
 Building ug4 with PhreeqC plugin
 ################################################################################
-1. Edit $UG4_ROOT/plugins/PhreeqC/CMakeLists.txt to point to your IPhreeqC
-version. I.e. set the CMake variable 'PHREEQC_ROOT_PATH' appropriately.
+1. Check $UG4_ROOT/plugins/PhreeqC/CMakeLists.txt that the CMake variable
+'PHREEQC_ROOT_PATH' points to your IPhreeqC version.
 
-For the IPhreeqC version from above (line 53 of above CMakeLists.txt):
+For the IPhreeqC version used in this docu it is set in line 53:
 set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.5-10806)
+
+Modify this line if needed.
 
 2. Go to your ug4 build directory and execute CMake with at least parameter
 '-DPhreeqC=ON' to enable the PhreeqC plugin, e.g.:
@@ -173,6 +198,15 @@ cmake -DDIM="2" -DCPU=1 \
       -DSuperLU=ON \
       -DConvectionDiffusion=ON -Dd3f=ON -DPhreeqC=ON ..
 
+Options for a non-static build:
+cmake -DDIM="2" -DCPU=1 \
+      -DDEBUG=ON -DDEBUG_LOGS=ON \
+      -DSTATIC_BUILD=OFF \
+      -DSuperLU=ON \
+      -DConvectionDiffusion=ON -Dd3f=ON -DPhreeqC=ON ..
+
+
+
 3. Then execute make, e.g.
 
 make -j2
@@ -182,32 +216,53 @@ make -j2
 ################################################################################
 
 cd ../bin/
-ugshell -ex ../apps/d3f_app/phreeqc/test_phreeqc_plugin.lua -logtofile test_phreeqc_plugin_example11_nCells40.log 
+ugshell -ex ../apps/d3f_app/phreeqc/test_phreeqc_plugin.lua -logtofile test.log
 
+or
+ugshell -ex ../apps/d3f_app/phreeqc/ug4s1t_phreeqc.lua -logtofile ug4s1t_phreeqc_ex11.log
+
+or
+ugshell -ex ../apps/d3f_app/phreeqc/ug4_phreeqc.lua -logtofile ug4_phreeqc_ex11.log
 
 ################################################################################
 5. Visualization of results
 ################################################################################
 
 5.1 Gnuplot:
-See "Usage" in the Gnuplot control files provided for details. Essentially:
-Just execute Gnuplot with a control file in a unix shell e.g.:
+Gnuplot control files that allow to easily graphically display results of a
+simulation run are provided together with some of the above LUA scripts in
+../apps/d3f_app/phreeqc/. Copy them to your $UG4_ROOT/bin, or maybe better:
+create symlinks in your $UG4_ROOT/bin/ folder:
 
-   gnuplot ug4s1t_ex11.gnu
+cd $UG4_ROOT/bin/
+ln -s ../apps/d3f_app/phreeqc/ug4s1t_phreeqc_ex11.gnu ug4s1t_phreeqc_ex11.gnu
+ln -s ../apps/d3f_app/phreeqc/ug4_phreeqc_ex11.gnu    ug4_phreeqc_ex11.gnu
+
+To plot results just execute Gnuplot with a control file in a unix shell, e.g.
+(you might adapt the Gnuplot terminal according to your needs (i.e. modify the
+command 'set terminal xyz' at the beginning of the file)):
+
+gnuplot ug4s1t_phreeqc_ex11.gnu
+
+See the "Usage" section at the beginning of these Gnuplot control file for
+some details.
+
 
 5.2 ParaView:
-Activate VTK output in the LUA script controlling your simulation.
-To render results of e.g. a time series generated by a simulation run
-execute in a unix shell (assuming that 'paraview' points somehow to the
-ParaView executable):
+Activate VTK output in the LUA script controlling your simulation. To render
+results of a time series generated by a simulation run execute in a unix shell,
+e.g.:
 
-paraview --data=thorium_chain.pvd
+paraview --data=ug4_phreeqc_ex11.pvd
 
-For Bash on Mac OS X this can be accomplished e.g. by defining an alias to the
+This starts ParaView and loads the data files described by the pvd file (assuming
+that 'paraview' points somehow to the ParaView executable; for the Bash shell and
+ParaView on Mac OS X this can be accomplished e.g. by defining an alias to the
 ParaView executable:
+alias paraview='/Applications/paraview.app/Contents/MacOS/paraview')
 
-alias paraview='/Applications/paraview.app/Contents/MacOS/paraview'
 
-
-For a 3-D representation add e.g. the filter "Warp By Scalar" (in ParaView
-menu "Filters > Search...", search for "Warp"); adapt scaling factor if nec.
+Further options in ParaView:
+After loading the data for a 3-D representation of a 2-D problem add e.g. the
+filter "Warp By Scalar" (menu "Filters > Search...", search for "Warp"; then
+adapt scaling factor if necessary).
