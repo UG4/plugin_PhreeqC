@@ -226,7 +226,7 @@ static void DomainAlgebra(Registry& reg, string grp)
 
 // 	UG4PhreeqC
 	{
-		typedef UG4PhreeqC<TAlgebra> T;
+		typedef UG4PhreeqC<TAlgebra, TFct> T;
 		string name2 = string("UG4PhreeqC").append(dimSuffix).append(domAlgSuffix);
 		reg.add_class_<T>(name2, grp, "UG4PhreeqC")
 			.add_constructor()
@@ -236,7 +236,7 @@ static void DomainAlgebra(Registry& reg, string grp)
 			.add_method("set_verbosity",         &T::set_verbosity)
 			.add_method("phreeqc_problem_setup", &T::phreeqc_problem_setup)
 			.add_method("init_phreeqc_phrq",     &T::init_phreeqc_phrq)
-			.add_method("init_phreeqc_ug4",      &T::template init_phreeqc_ug4<TFct>)
+			.add_method("init_phreeqc_ug4",      &T::init_phreeqc_ug4)
 			.add_method("call_phreeqc",          &T::call_phreeqc)
 			.set_construct_as_smart_pointer(true);
 		reg.add_class_to_group(name2, "UG4PhreeqC", tag);

@@ -28,7 +28,8 @@ Prerequisites:
 ug4 and (in particular) plugin PhreeqC is installed, environment variable
 $UG4_ROOT, containing the path to ug4's top level directory, is defined.
 
-Essentially (with packages on github and on quadruped available):
+Essentially (starting "from scratch"; with 'ughub' installed and packages on
+github and on quadruped available to you):
 
 1. Clone ug4 by doing e.g.
 cd $HOME
@@ -75,8 +76,9 @@ Platforms:
 * Windows:
   ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.5-10806.zip
 
-After downloading unzip / unpack the TAR ball / zip file into (or move the already
-unpacked folder to) directory '$UG4_ROOT/plugins/PhreeqC/externals/'.
+After downloading (via e.g. 'wget ftp://brrftp...') unzip / unpack the TAR ball /
+zip file into (or move the already unpacked folder to) directory
+'$UG4_ROOT/plugins/PhreeqC/externals/'.
 
 Result: Now a folder
 $UG4_ROOT/plugins/PhreeqC/externals/iphreeqc-3.3.5-10806/

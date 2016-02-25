@@ -135,7 +135,7 @@ Unclear:
 namespace ug{
 
 
-template <typename TAlgebra>
+template <typename TAlgebra, typename TGridFunction>
 class UG4PhreeqC  //: public IReaction???<TAlgebra>
 {
 
@@ -183,6 +183,20 @@ private:
 	// a vector storing EXCHANGE (and may be further PhreeqC reactants) in raw
 	// format for each UG4 cell
 	VecOfStrings         m_vUG4CellsDumpString;
+
+	// For the final coupling: Declare attachments per vertex holding DUMP strings
+///	domain type
+	typedef typename TGridFunction::domain_type domain_type;
+
+///	grid type
+	typedef typename domain_type::grid_type grid_type;
+
+/// Declare the attachment-type
+	typedef Attachment<std::string> AString;
+
+	// Create a unique id for your attachment
+	AString m_aDumpStr;
+	Grid::VertexAttachmentAccessor<AString> m_aaDumpStr;
 	
 	// Some strings that are executed via IPhreeqC's 'RunString()' method (they
 	// are currently created and cleared immediately after usage - need not
@@ -314,13 +328,24 @@ public:
  * @param[in] step						step - only for output
  * @param[in] time						time point - only for output
  */
-	template <typename TGridFunction>
-	void init_phreeqc_ug4(SmartPtr<TGridFunction> spGridFct,
+	//template <typename TGridFunction>
+	void init_phreeqc_ug4(TGridFunction* spGridFct,
 						  const char* subsets,
 						  size_t step,
 						  number time)
 	{
 
+		// Attach the attachment to the vertices of your grid
+		grid_type& m_grid = *spGridFct->domain()->grid ();
+		m_grid.attach_to_vertices(m_aDumpStr);
+		m_aaDumpStr.access(m_grid, m_aDumpStr);
+
+// Access to attachments - writing:
+		//Vertex* vrt = *iter;
+		//m_aaDumpStr[vrt] = "some str";
+// Access - reading:
+		//std::string& str = m_aaDumpStr[vrt];
+		
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
 		gnuplot_outfilename(filename, m_GnuplotFileBasename, 0, step);
