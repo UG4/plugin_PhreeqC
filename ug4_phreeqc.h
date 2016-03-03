@@ -98,6 +98,39 @@ Outline of this coupling:
 4. After each call of PhreeqC's "RUN_CELLS ..." string the result is copied back to ug4-s1t
 
 ********************
+Final step:
+********************
+Coupling with ug4 data structures:
+
+(A) In init_phreeqc_phrq() (numbering of items has gaps due to simplifications of the first solution):
+1. Run PhreeqC for the first time to process its input file
+2. Define block 'SELECTED_OUTPUT' and run that string
+3. Create initial RUN_CELLS string and run it - for cell 0 and 1: 'RUN_CELLS; -cells 0-1'
+
+Extract component names, as defined by SELECTED_OUTPUT
+
+4. Extract concentrations by calling copy_selected_output_to_ug4s1t(0, 1); (the first time)
+
+[
+Not necessary here:
+5. Extract inflow and initial values and
+8. Copy initial values to all other cells
+]
+9. Create DUMP string and execute it, store DUMP string for each cell in the column
+
+
+(B) In call_phreeqc(): - wie schon in call_phreeqc_per_cell() skizziert
+1.  Transfer solution data ug4 ==> PhreeqC:
+1.1 run string DUMP_STRING (stored as attachment)
+1.2 create SOLUTION_MODIFY, create run string
+
+2.  execute SOLUTION_MODIFY and run string (run SOLUTION_MODIFY gehört genaugenommen noch zum Transfer ug4 ==> PhreeqC)
+
+3.  Transfer solution data PhreeqC ==> ug4:
+3.1 Execute copy_selected_output_to_ug4()
+3.2 Update dump string (store in attachment)
+
+********************
 Unclear:
 ********************
 * Is it necessary to convert transported reactants w.r.t to its units appropriately
@@ -190,14 +223,19 @@ private:
 
 ///	grid type
 	typedef typename domain_type::grid_type grid_type;
-
+	grid_type m_grid;
+	
 /// Declare the attachment-type
 	typedef Attachment<std::string> AString;
 
-	// Create a unique id for your attachment
+/// Create a unique id for your attachment
 	AString m_aDumpStr;
 	Grid::VertexAttachmentAccessor<AString> m_aaDumpStr;
-	
+	// TMP Test:
+	typedef Attachment<number> ANumber;
+	ANumber m_aNumber;
+	Grid::VertexAttachmentAccessor<ANumber> m_aaNumber;
+
 	// Some strings that are executed via IPhreeqC's 'RunString()' method (they
 	// are currently created and cleared immediately after usage - need not
 	// necessarily be members)
@@ -335,16 +373,17 @@ public:
 						  number time)
 	{
 
-		// Attach the attachment to the vertices of your grid
-		grid_type& m_grid = *spGridFct->domain()->grid ();
-		m_grid.attach_to_vertices(m_aDumpStr);
-		m_aaDumpStr.access(m_grid, m_aDumpStr);
+		if (step == 0) { // The following block has to be executed only once, in the beginning!
+			// Attach the attachment to the vertices of your grid
+			m_grid = *spGridFct->domain()->grid ();
 
-// Access to attachments - writing:
-		//Vertex* vrt = *iter;
-		//m_aaDumpStr[vrt] = "some str";
-// Access - reading:
-		//std::string& str = m_aaDumpStr[vrt];
+			//m_grid.attach_to_vertices(m_aDumpStr);
+			//m_aaDumpStr.access(m_grid, m_aDumpStr);
+
+			// TMP: Test with attachments of type number
+			m_grid.attach_to_vertices(m_aNumber);
+			m_aaNumber.access(m_grid, m_aNumber);
+		}
 		
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
@@ -475,6 +514,17 @@ public:
 						//UG_LOG(val << "\t");
 					}
 				}
+				// TMP Test - write and read access to attachments
+				number aVal;
+				if (step == 0) {
+					aVal = glob_pos[0] * glob_pos[0] + glob_pos[1] * glob_pos[1];
+				} else {
+					aVal = m_aaNumber[vrt]*2.0;
+				}
+				m_aaNumber[vrt] = aVal;
+				fprintf(file, "%g \t", m_aaNumber[vrt]);
+				// TMP Test - END!
+				
 				fprintf(file, "\n");
 			}
 		}
@@ -802,7 +852,7 @@ public:
 		// data in a temporary map.
 		MapOfNumber tmp_conc_map;
 
-		size_t ri = 1;
+		size_t ri = 1; // only one row with data (row index 1) expected in this case!
 		if (m_verbosity > 6) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
 		for (size_t cj = 0; cj < nCols; ++cj) {
 			if (m_verbosity > 6) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
@@ -1084,7 +1134,7 @@ public:
 		//init_phreeqc_ug4(spGridFct, "Ca", NULL, 0.0):
 
 		return 0;
-	} // End of init_phreeqc()
+	} // End of init_phreeqc_phrq()
 	
 	////////////////////////////////////////////////////////////////////////////////
 	// Call PhreeqC as a postprocess after each time step
