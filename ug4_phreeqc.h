@@ -191,6 +191,8 @@ private:
 	// An instance of class IPhreeqc
 	IPhreeqc m_IPHreeqc;
 
+	SubsetGroup m_ssGrp; ///< the subset group (if subsets specified)
+
 	// files and names
 	const char* m_PhreeqCDatabase;
 	const char* m_PhreeqCInputfile;
@@ -383,6 +385,8 @@ public:
 			// TMP: Test with attachments of type number
 			m_grid.attach_to_vertices(m_aNumber);
 			m_aaNumber.access(m_grid, m_aNumber);
+		} else {
+			UG_THROW("# init_phreeqc_ug4 has been called with step != 0!??");
 		}
 		
 		// Create output filename - for output in "Gnuplot" format
@@ -437,21 +441,21 @@ public:
 		UG_LOG("\n");
 		
 //	create subset group
-		SubsetGroup ssGrp(spGridFct->domain()->subset_handler());
+		m_ssGrp.set_subset_handler( spGridFct->domain()->subset_handler() );
 		if(subsets != NULL)
 		{
-			ssGrp.add(TokenizeString(subsets));
+			m_ssGrp.add(TokenizeString(subsets));
 			if(!bAllowManyfoldInterpolation)
-				if(!SameDimensionsInAllSubsets(ssGrp))
+				if(!SameDimensionsInAllSubsets(m_ssGrp))
 					UG_THROW("init_phreeqc_ug4: Subsets '"<<subsets<<"' do not have same dimension."
 							 "Can not integrate on subsets of different dimensions.");
 		}
 		else
 		{
 			//	add all subsets and remove lower dim subsets afterwards
-			ssGrp.add_all();
+			m_ssGrp.add_all();
 			if(!bAllowManyfoldInterpolation)
-				RemoveLowerDimSubsets(ssGrp);
+				RemoveLowerDimSubsets(m_ssGrp);
 		}
 
 		if(!bUseP1Interpolation)
@@ -471,10 +475,10 @@ public:
 
 		// loop subsets
 		UG_LOG(" init_phreeqc_ug4: Write PhreeqC data to file '" << filename.c_str() << "' ...");
-		for (size_t i = 0; i < ssGrp.size(); ++i)
+		for (size_t i = 0; i < m_ssGrp.size(); ++i)
 		{
 			//	get subset index
-			const int si = ssGrp[i];
+			const int si = m_ssGrp[i];
 
 			//	skip if function is not defined in subset
 //			if(!spGridFct->is_def_in_subset(fct, si)) continue;
@@ -515,13 +519,7 @@ public:
 					}
 				}
 				// TMP Test - write and read access to attachments
-				number aVal;
-				if (step == 0) {
-					aVal = glob_pos[0] * glob_pos[0] + glob_pos[1] * glob_pos[1];
-				} else {
-					aVal = m_aaNumber[vrt]*2.0;
-				}
-				m_aaNumber[vrt] = aVal;
+				m_aaNumber[vrt] = glob_pos[0] * glob_pos[0] + glob_pos[1] * glob_pos[1];
 				fprintf(file, "%g \t", m_aaNumber[vrt]);
 				// TMP Test - END!
 				
@@ -799,8 +797,8 @@ public:
 
 		size_t nCols = m_IPHreeqc.GetSelectedOutputColumnCount();
 		size_t nRows = m_IPHreeqc.GetSelectedOutputRowCount();
-		size_t row_start = ug4_cell0 + 1;
-		size_t row_end   = ug4_cell1 + 1;
+		size_t row_start = ug4_cell0 + 1; // since currently ug4_cell0 is always 0, row_start is actually 1
+		size_t row_end   = ug4_cell1 + 1; // since currently ug4_cell0 is always 1, row_start is actually 2
 		
 		if (nCols != m_vAllCompNames.size())
 			UG_THROW("copy_selected_output_to_ug4s1t: Number of columns in selected output = '" << nCols << "' does not match number of all components!?\n");
@@ -1137,13 +1135,106 @@ public:
 	} // End of init_phreeqc_phrq()
 	
 	////////////////////////////////////////////////////////////////////////////////
-	// Call PhreeqC as a postprocess after each time step
+	// Call PhreeqC as a postprocess after each time step - TODO: Currently this is just a copy of the core of init_phreeqc_ug4(); integrate call_phreeqc_per_cell() here!
 	////////////////////////////////////////////////////////////////////////////////
 	//	Run method (used as postprocess routine)
-	bool call_phreeqc() {
-		UG_LOG("PhreeqCReaction:call_phreeqc: Please implement me!\n");
-		return true;
-	}
+	void call_phreeqc(TGridFunction* spGridFct,
+						  const char* subsets,
+						  size_t step,
+						  number time)
+	{
+
+		// Create output filename - for output in "Gnuplot" format
+		std::string filename;
+		gnuplot_outfilename(filename, m_GnuplotFileBasename, 0, step);
+
+		//	open file
+		FILE* file;
+		file = fopen(filename.c_str(), "w");
+		if (file == NULL)
+			UG_THROW("# init_phreeqc_ug4: Cannot print to file.");
+
+		// 	Write to file
+		fprintf(file, "# call_phreeqc:\n");
+		fprintf(file, "# timestep: %4lu, time = %g \n", step, time);
+		fprintf(file, "# Format:\n");
+		fprintf(file, "# 'x' \t 'y' \t");
+		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+		{
+			fprintf(file, "'%s'\t", m_vUG4TransportedCompNames[cc].c_str());
+		}
+		fprintf(file, "\n");
+
+		size_t fct;
+
+//	domain type and position_type
+		typedef typename TGridFunction::domain_type domain_type;
+		typedef typename domain_type::position_type position_type;
+
+// get position accessor
+		const typename domain_type::position_accessor_type& aaPos
+			= spGridFct->domain()->position_accessor();
+
+		std::vector<DoFIndex> ind;
+		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
+
+		// loop subsets
+		UG_LOG(" call_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
+		for (size_t i = 0; i < m_ssGrp.size(); ++i)
+		{
+			//	get subset index
+			const int si = m_ssGrp[i];
+
+			//	skip if function is not defined in subset
+//			if(!spGridFct->is_def_in_subset(fct, si)) continue;
+
+			fprintf(file, "# Subset index: %4d:\n", si);
+		
+			// 	iterate over all elements (which are actually vertices here ...)
+			iterEnd = spGridFct->template end<Vertex>(si);
+			iter = spGridFct->template begin<Vertex>(si);
+			for (; iter != iterEnd; ++iter)
+			{
+				//	get element (vertex)
+				Vertex* vrt = *iter;
+
+				//	print global position
+				position_type glob_pos = aaPos[vrt];
+				int dim = 2; // TODO: Set this value correctly!
+				for (int ii = 0; ii < dim; ++ii)
+					fprintf(file, "%g \t", glob_pos[ii]);
+			
+				// loop all components, then all dofs
+				number val;
+				for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+				{
+					const char *cmp = m_vUG4TransportedCompNames[cc].c_str();
+					fct = spGridFct->fct_id_by_name(cmp);
+					//	get multiindices of element
+					spGridFct->dof_indices(vrt, fct, ind);
+
+					//	print values at position
+					// 	loop all dofs
+					for (size_t i = 0; i < ind.size(); ++i)
+					{
+						//	get value
+						val = DoFRef(*spGridFct, ind[i]);
+						fprintf(file, "%g \t", val);
+						//UG_LOG(val << "\t");
+					}
+				}
+				// TMP Test - write and read access to attachments
+				m_aaNumber[vrt] = m_aaNumber[vrt]*2.0;
+				fprintf(file, "%g \t", m_aaNumber[vrt]);
+				// TMP Test - END!
+				
+				fprintf(file, "\n");
+			}
+		}
+		UG_LOG(" done!\n");
+		fclose(file);
+
+	} // End of call_phreeqc()
 
 	//	Run method (used as postprocess routine)
 	int call_phreeqc_per_cell(size_t ci, size_t step)
