@@ -227,6 +227,9 @@ private:
 	typedef typename domain_type::grid_type grid_type;
 	grid_type m_grid;
 	
+	// global dimension
+	int m_dim;
+	
 /// Declare the attachment-type
 	typedef Attachment<std::string> AString;
 
@@ -393,27 +396,33 @@ public:
 		ss << "SELECTED_OUTPUT\n";
 		ss << "    -reset false\n"; 
 		ss << "USER_PUNCH\n";
-		ss << "    -headings    cb    H    O    ";
+		ss << "    -headings    ";
+		//ss << "cb\tH\tO\t";
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
 			ss << m_vUG4TransportedCompNames[cc] << "\t";
 		}
+		ss << "cb\tH\tO";
 		ss << "\n";
-
+		
 		// charge balance, H, and O - 'TOT()', 'TOTMOL()' etc. are specific
 		// functions defined for a BASIC interpreter built into PhreeqC, see
 		// http://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/phreeqc3-html/phreeqc3-54.htm,
 		// table 8. 'TOT()' returns moles per kilogram water (mol/kgw, i.e. molality),
 		// whereas 'TOTMOLE()' returns moles.
-		ss << "10   w = TOT(\"water\")\n";
-		ss << "20   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
-
+		// 11032016: If order is reversed here (first pollutants, then additional PhreeqC components) all vallues for pollutants are just 0!??
+		int lineno = 10;
+		ss << lineno << "   w = TOT(\"water\")\n";
+		lineno += 10;
+		//ss << lineno << "   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
+		//lineno += 10;
+		
 		// All other elements
-		int lineno = 30;
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
 			ss << lineno << "   PUNCH w*TOT(\"" << m_vUG4TransportedCompNames[cc] << "\")\n";
 			lineno += 10;
 		}
-
+		ss << lineno << "   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
+		//
 		//	append to string
 		stringOut.append(ss.str());
 	}
@@ -539,7 +548,7 @@ public:
 
 	// A method for extracting the values for a given cell, typically the last
 	// cell in the column, as outflow values.
-	void extract_outflow_values(size_t ug4_cell, size_t step, const KeyVector* keys)
+	void extract_outflow_values_of_cell(size_t ug4_cell, size_t step, const KeyVector* keys)
 	{
 		
 		std::string key;
@@ -557,12 +566,12 @@ public:
 	// PhreeqC and ug4-s1t. We do this in two steps, using the following two
 	// methods that read PhreeqC's "selected output" that contains the relevant
 	// results of a PhreeqC computation:
-	// The first method, extract_comp_nams_from_selected_output(), extracts only
+	// The first method, extract_comp_names_from_selected_output(), extracts only
 	// the names of the components once. These names are in the following used as
 	// keys to access map elements.
 	// The second, copy_selected_output_to_ug4s1t(), extracts and transfers the
 	// result values (currently molalities) into ug4-s1t's data structures
-	void extract_comp_nams_from_selected_output(void)
+	void extract_comp_names_from_selected_output(void)
 	{
 		VAR v;
 		::VarInit(&v);
@@ -591,7 +600,7 @@ public:
 	//
 	// The first row of PhreeqC's "selected output" should always contain the
 	// component names - which are used as keys. We extract these names in
-	// method extract_comp_nams_from_selected_output().
+	// method extract_comp_names_from_selected_output().
 	// All other rows should contain molalities for all components (one per
 	// column) specified in the previously defined and executed SELECTED_OUTPUT
 	// string. So there should be no need to check if there is a column for
@@ -846,7 +855,7 @@ public:
 		}
 
 		// Extract component names, as defined by SELECTED_OUTPUT
-		extract_comp_nams_from_selected_output(); // this fills m_vAllCompNames in the proper order of keys in PhreeqC's selected output maps!
+		extract_comp_names_from_selected_output(); // this fills m_vAllCompNames in the proper order of keys in PhreeqC's selected output maps!
 
 		UG_LOG("init_phreeqc: Names of all components: ");
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
@@ -945,19 +954,18 @@ public:
 						  number time)
 	{
 
-		if (step == 0) { // The following block has to be executed only once, in the beginning!
-			// Attach the attachment to the vertices of your grid
-			m_grid = *spGridFct->domain()->grid ();
+		// Attach the attachment to the vertices of your grid
+		m_grid = *spGridFct->domain()->grid ();
 
-			m_grid.attach_to_vertices(m_aDumpStr);
-			m_aaDumpStr.access(m_grid, m_aDumpStr);
+		m_grid.attach_to_vertices(m_aDumpStr);
+		m_aaDumpStr.access(m_grid, m_aDumpStr);
 
-			// TMP: Test with attachments of type number
-			m_grid.attach_to_vertices(m_aNumber);
-			m_aaNumber.access(m_grid, m_aNumber);
-		} else {
-			UG_THROW("# init_phreeqc_ug4 has been called with step != 0!??");
-		}
+		// TMP: Test with attachments of type number
+		//m_grid.attach_to_vertices(m_aNumber);
+		//m_aaNumber.access(m_grid, m_aNumber);
+
+		// get world dimension
+		m_dim = spGridFct->dim;
 		
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
@@ -973,10 +981,10 @@ public:
 		fprintf(file, "# init_phreeqc_ug4:\n");
 		fprintf(file, "# timestep: %4lu, time = %g \n", step, time);
 		fprintf(file, "# Format:\n");
-		fprintf(file, "# 'x' \t 'y' \t");
-		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+		fprintf(file, "#  'x' \t\t    'y' \t  ");
+		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 		{
-			fprintf(file, "'%s'\t", m_vUG4TransportedCompNames[cc].c_str());
+			fprintf(file, "  '%s'\t\t", m_vAllCompNames[cc].c_str());
 		}
 		fprintf(file, "\n");
 
@@ -985,16 +993,16 @@ public:
 		bool bAllowManyfoldInterpolation = false; // TODO: Get rid of these boolean variables
 
 		UG_LOG("init_phreeqc_ug4: Check for components:");
-		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 		{
 // Copied from Interpolate() - which is intended to handle only one component, while this method should handle all components!
 			// Some of this functionality is not properly handled, or commented out (e.g. the block after the comment "skip if function is not defined in subset")
 //	get function id of name
-			const char *cmp = m_vUG4TransportedCompNames[cc].c_str();
+			const char *cmp = m_vAllCompNames[cc].c_str();
 			fct = spGridFct->fct_id_by_name(cmp);
 
 //	check that function found
-			UG_LOG(" '" << cmp << "' ...");
+			UG_LOG(" '" << cmp << "' (fct id '" << fct << "') -");
 			if(fct > spGridFct->num_fct())
 				UG_THROW(" not found!? fct = '" << fct << "', spGridFct->num_fct()) = '" << spGridFct->num_fct() << "'\n");
 			UG_LOG(" ok");
@@ -1065,15 +1073,14 @@ public:
 
 				//	print global position
 				position_type glob_pos = aaPos[vrt];
-				int dim = 2; // TODO: Set this value correctly!
-				for (int ii = 0; ii < dim; ++ii)
-					fprintf(file, "%g \t", glob_pos[ii]);
+				for (int ii = 0; ii < m_dim; ++ii)
+					fprintf(file, "%9g \t", glob_pos[ii]);
 			
-				// loop all components, then all dofs
+				// loop all components, then all dofs - only one dof per component currently supposed
 				number val;
-				for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 				{
-					const char *cmp = m_vUG4TransportedCompNames[cc].c_str();
+					const char *cmp = m_vAllCompNames[cc].c_str();
 					fct = spGridFct->fct_id_by_name(cmp);
 					//	get multiindices of element
 					spGridFct->dof_indices(vrt, fct, ind);
@@ -1084,11 +1091,10 @@ public:
 					{
 						//	get value
 						val = DoFRef(*spGridFct, ind[i]);
-						fprintf(file, "%g \t", val);
-						//UG_LOG(val << "\t");
+						fprintf(file, "%10g \t", val);
 						
 ///// TODO
-						// 8. Copy initial values to all other cells
+						// 8. Copy initial values to all other cells - at least the additional PhreeqC components ("cb", "H", "O")!? Really necessary?
 //						UG_LOG("\n8.\n Set initial values (by copying initial values to all other cells):\n");
 //						for (size_t ci = 2; ci <= m_numCells; ++ci)
 //							m_vMapOfAllCompValues[ci] = m_mUG4InitialValues;
@@ -1098,28 +1104,25 @@ public:
 					} // end loop over multiindices
 				} // end loop over components
 				// TMP Test - write and read access to attachments
-				m_aaNumber[vrt] = glob_pos[0] * glob_pos[0] + glob_pos[1] * glob_pos[1];
-				fprintf(file, "%g \t", m_aaNumber[vrt]);
+				//m_aaNumber[vrt] = glob_pos[0] * glob_pos[0] + glob_pos[1] * glob_pos[1];
+				//fprintf(file, "%g \t", m_aaNumber[vrt]);
 				// TMP Test - END!
 				
 				fprintf(file, "\n");
 ///// TODO				
-				// 9. Create DUMP string and execute it, store DUMP string for each cell in the column
+				// 9. Create DUMP string and execute it, store DUMP string for current vertex
 				make_dump_string(m_DumpString, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
 				if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
 					UG_LOG("init_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 				}
-// TODO: store dump string in attachment
-//				for (size_t ci = 1; ci <= m_numCells; ++ci)
-//					m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
-/////						
+				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
 			} // end loop over vertices
 		} // end loop over subsets
 /////						
 		// Extract values of last cell (outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
+		extract_outflow_values_of_cell(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
 
 		//UG_LOG("init_phreeqc: First line of outflow output (TMP):\n");
 		//s1t_fprintf_outflow(0);
@@ -1154,10 +1157,10 @@ public:
 		fprintf(file, "# call_phreeqc:\n");
 		fprintf(file, "# timestep: %4lu, time = %g \n", step, time);
 		fprintf(file, "# Format:\n");
-		fprintf(file, "# 'x' \t 'y' \t");
-		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+		fprintf(file, "#  'x' \t\t    'y' \t  ");
+		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 		{
-			fprintf(file, "'%s'\t", m_vUG4TransportedCompNames[cc].c_str());
+			fprintf(file, "  '%s'\t\t", m_vAllCompNames[cc].c_str());
 		}
 		fprintf(file, "\n");
 
@@ -1174,18 +1177,18 @@ public:
 		std::vector<DoFIndex> ind;
 		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
 
+		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
 		// loop subsets
-		UG_LOG(" call_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
 		for (size_t i = 0; i < m_ssGrp.size(); ++i)
 		{
 			//	get subset index
 			const int si = m_ssGrp[i];
-
+		
 			//	skip if function is not defined in subset
 //			if(!spGridFct->is_def_in_subset(fct, si)) continue;
 
 			fprintf(file, "# Subset index: %4d:\n", si);
-		
+
 			// 	iterate over all elements (which are actually vertices here ...)
 			iterEnd = spGridFct->template end<Vertex>(si);
 			iter = spGridFct->template begin<Vertex>(si);
@@ -1196,15 +1199,90 @@ public:
 
 				//	print global position
 				position_type glob_pos = aaPos[vrt];
-				int dim = 2; // TODO: Set this value correctly!
-				for (int ii = 0; ii < dim; ++ii)
-					fprintf(file, "%g \t", glob_pos[ii]);
+				for (int ii = 0; ii < m_dim; ++ii)
+					fprintf(file, "%9g \t", glob_pos[ii]);
 			
-				// loop all components, then all dofs
-				number val;
-				for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+				// 1.   Transfer solution data ug4 ==> PhreeqC:
+				// 1.1 get and execute dump string of vertex (stored as attachment)
+				if (m_IPHreeqc.RunString(m_aaDumpStr[vrt].c_str()) != 0) {
+					UG_LOG("call_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+				}
+
+				// 1.2 construct block SOLUTION_MODIFY from current ug4 solution values -
+				// 1st loop over all components (and all dofs - only one dof per component currently supposed)
+				//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
 				{
-					const char *cmp = m_vUG4TransportedCompNames[cc].c_str();
+					//const char *cmp = m_vAllCompNames[cc].c_str();
+					//fct = spGridFct->fct_id_by_name(cmp);
+					//	get multiindices of element
+					spGridFct->dof_indices(vrt, fct, ind);
+
+					// 	loop all dofs
+					for (size_t i = 0; i < ind.size(); ++i)
+						(*conc_for_cell_map)[m_vAllCompNames[fct]] = DoFRef(*spGridFct, ind[i]);
+				} // 1st loop over all comps - END!
+		
+				// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
+				// copy solution concentrations from ug4/s1t ==> PhreeqC.
+				// First construct block SOLUTION_MODIFY for current cell ...
+				std::string modify_and_run_str;
+				make_solution_modify_string(modify_and_run_str, 1, 1); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
+			                                                           // 2nd int: ug4 cell index
+				make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
+				modify_and_run_str.append(m_RunCellsString);
+
+				if (m_verbosity > 4) {
+					UG_LOG("\nmodify_and_run_str:\n");
+					UG_LOG("<quote>\n");
+					UG_LOG("\n"); // (additional new line for easier comparison)
+					UG_LOG(modify_and_run_str << "\n");
+					UG_LOG("</quote>\n");
+				}
+				// 2.  do reactions by executing SOLUTION_MODIFY and run string
+				//     (running SOLUTION_MODIFY actually belongs to the transfer ug4 ==> PhreeqC)
+				if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
+					UG_LOG("call_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+					UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
+				}
+		
+				// 3. Transfer result values from PhreeqC back to ==> ug4 by
+				//    2nd loop over all components by extracting it from
+				//   PhreeqC's selected output:
+				// 3.1 Execute copy_selected_output_to_ug4()
+				copy_selected_output_to_ug4s1t(1);
+				if (m_verbosity > 4) {
+					UG_LOG("call_phreeqc: conc after  reaction, step " << step << " \n");
+					print_ug4s1t_components_for_cell(1);
+				}
+				//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+				{
+					//const char *cmp = m_vAllCompNames[cc].c_str();
+					//fct = spGridFct->fct_id_by_name(cmp);
+					//	get multiindices of element
+					spGridFct->dof_indices(vrt, fct, ind);
+
+					// 	loop all dofs
+					for (size_t i = 0; i < ind.size(); ++i)
+						DoFRef(*spGridFct, ind[i]) = (*conc_for_cell_map)[m_vAllCompNames[fct]];
+				} // 2nd loop over all components - END!
+
+				// 3.2 Update dump string (and store it back into attachment),
+				//      i.e. store new PhreeqC cell content into it, for next time step:
+				if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
+					UG_LOG("call_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
+					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+				}
+				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
+		
+
+				// Final loop over all components to write output files:
+				number val;
+				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				{
+					const char *cmp = m_vAllCompNames[cc].c_str();
 					fct = spGridFct->fct_id_by_name(cmp);
 					//	get multiindices of element
 					spGridFct->dof_indices(vrt, fct, ind);
@@ -1215,18 +1293,14 @@ public:
 					{
 						//	get value
 						val = DoFRef(*spGridFct, ind[i]);
-						fprintf(file, "%g \t", val);
-						//UG_LOG(val << "\t");
+						fprintf(file, "%10g \t", val);
 					}
 				}
-				// TMP Test - write and read access to attachments
-				m_aaNumber[vrt] = m_aaNumber[vrt]*2.0;
-				fprintf(file, "%g \t", m_aaNumber[vrt]);
-				// TMP Test - END!
-				
 				fprintf(file, "\n");
-			}
-		}
+
+			} // loop over vertices in subset - END
+		} // loop over subsets - END
+
 		UG_LOG(" done!\n");
 		fclose(file);
 
@@ -1238,63 +1312,24 @@ public:
 		// Do reaction step for cell 'ci'
 		if (m_verbosity > 3) UG_LOG("   process cell " << ci << "...\n");
 
-		if (m_verbosity > 4) {
-			UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
-			print_ug4s1t_components_for_cell(ci);
-		}
 
-		// NOTE: If we use only one PhreeqC cell for doing reactions for every
-		// ug4-s1t cells, without running the DUMP string from previous step
-		// exchangers (and for other problems other reactants) are not
-		// correctly considered!!!
-		// Run dump string for cell 'ci' to restore PhreeqC cell content
-		// (including EXCHANGE etc. entities) of previous step ...
-		if (m_IPHreeqc.RunString(m_vUG4CellsDumpString[ci].c_str()) != 0) {
-			UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-		}
+		/* Steps
+		1.  Transfer solution data ug4 ==> PhreeqC:
+		1.1 run string DUMP_STRING (stored as attachment)
+		1.2 create SOLUTION_MODIFY, create run string
 
-		// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
-		// copy solution concentrations from ug4/s1t ==> PhreeqC.
-		// First construct block SOLUTION_MODIFY for current cell ...
-		std::string modify_and_run_str;
-		make_solution_modify_string(modify_and_run_str, 1, ci); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
-			                                                    // 2nd int: ug4 cell index
+		2.  execute SOLUTION_MODIFY and run string (run SOLUTION_MODIFY gehört genaugenommen noch zum Transfer ug4 ==> PhreeqC)
 
-		make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
-		modify_and_run_str.append(m_RunCellsString);
-
-		if (m_verbosity > 4) {
-			UG_LOG("\nmodify_and_run_str:\n");
-			UG_LOG("<quote>\n");
-			UG_LOG("\n"); // (additional new line for easier comparison)
-			UG_LOG(modify_and_run_str << "\n");
-			UG_LOG("</quote>\n");
-		}
-		if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
-			UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
-		}
+		3.  Transfer solution data PhreeqC ==> ug4:
+		3.1 Execute copy_selected_output_to_ug4()
+		3.2 Update dump string (store in attachment)
+		- in call_phreeqc() eingearbeitet!
+		*/
 		
-		// Transfer result values from PhreeqC back to ==> ug4-s1t by
-		// extracting it from selected output:
-		copy_selected_output_to_ug4s1t(ci);
-		if (m_verbosity > 4) {
-			UG_LOG("advect_step: conc after  reaction, step " << step << " \n");
-			print_ug4s1t_components_for_cell(ci);
-		}
-
-		// Finally update DUMP string (i.e. store new PhreeqC cell content
-		// into it) for next step:
-		if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
-			UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
-			UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-		}
-		m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
-
 		// Extract values of last cell (outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values(m_numCells, step, m_vUG4OutflowCompNames);
+		extract_outflow_values_of_cell(m_numCells, step, m_vUG4OutflowCompNames);
+// After  loop over comps - END!
 
 		UG_LOG(" done!\n");
 

@@ -605,7 +605,7 @@ public:
 
 	// A method for extracting the values for a given cell, typically the last
 	// cell in the column, as outflow values.
-	void extract_outflow_values(size_t ug4_cell, size_t step, const KeyVector* keys)
+	void extract_outflow_values_of_cell(size_t ug4_cell, size_t step, const KeyVector* keys)
 	{
 		
 		std::string key;
@@ -623,12 +623,12 @@ public:
 	// PhreeqC and ug4-s1t. We do this in two steps, using the following two
 	// methods that read PhreeqC's "selected output" that contains the relevant
 	// results of a PhreeqC computation:
-	// The first method, extract_comp_nams_from_selected_output(), extracts only
+	// The first method, extract_comp_names_from_selected_output(), extracts only
 	// the names of the components once. These names are in the following used as
 	// keys to access map elements.
 	// The second, copy_selected_output_to_ug4s1t(), extracts and transfers the
 	// result values (currently molalities) into ug4-s1t's data structures
-	void extract_comp_nams_from_selected_output(void)
+	void extract_comp_names_from_selected_output(void)
 	{
 		VAR v;
 		::VarInit(&v);
@@ -657,7 +657,7 @@ public:
 	//
 	// The first row of PhreeqC's "selected output" should always contain the
 	// component names - which are used as keys. We extract these names in
-	// method extract_comp_nams_from_selected_output().
+	// method extract_comp_names_from_selected_output().
 	// All other rows should contain molalities for all components (one per
 	// column) specified in the previously defined and executed SELECTED_OUTPUT
 	// string. So there should be no need to check if there is a column for
@@ -912,7 +912,7 @@ public:
 		}
 
 		// Extract component names, as defined by SELECTED_OUTPUT
-		extract_comp_nams_from_selected_output(); // this fills m_vAllCompNames in the proper order of keys in PhreeqC's selected output maps!
+		extract_comp_names_from_selected_output(); // this fills m_vAllCompNames in the proper order of keys in PhreeqC's selected output maps!
 
 		UG_LOG("init_phreeqc: Names of all components: ");
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
@@ -998,7 +998,7 @@ public:
 		
 		// Extract values of last cell (outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
+		extract_outflow_values_of_cell(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
 
 		//UG_LOG("init_phreeqc: First line of outflow output (TMP):\n");
 		//s1t_fprintf_outflow(0);
@@ -1084,7 +1084,7 @@ public:
 
 		// Extract values of last cell (outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values(m_numCells, step, m_vUG4OutflowCompNames);
+		extract_outflow_values_of_cell(m_numCells, step, m_vUG4OutflowCompNames);
 
 		UG_LOG(" done!\n");
 
