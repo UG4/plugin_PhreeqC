@@ -459,26 +459,32 @@ public:
 		ss << "SELECTED_OUTPUT\n";
 		ss << "    -reset false\n"; 
 		ss << "USER_PUNCH\n";
-		ss << "    -headings    cb    H    O    ";
+		ss << "    -headings    ";
+		//ss << "cb\tH\tO\t";
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
 			ss << m_vUG4TransportedCompNames[cc] << "\t";
 		}
+		ss << "cb\tH\tO";
 		ss << "\n";
-
+		
 		// charge balance, H, and O - 'TOT()', 'TOTMOL()' etc. are specific
 		// functions defined for a BASIC interpreter built into PhreeqC, see
 		// http://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/phreeqc3-html/phreeqc3-54.htm,
 		// table 8. 'TOT()' returns moles per kilogram water (mol/kgw, i.e. molality),
 		// whereas 'TOTMOLE()' returns moles.
-		ss << "10   w = TOT(\"water\")\n";
-		ss << "20   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
-
+		// 11032016: reversed order here (first pollutants, then additional PhreeqC components)
+		int lineno = 10;
+		ss << lineno << "   w = TOT(\"water\")\n";
+		lineno += 10;
+		//ss << lineno << "   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
+		//lineno += 10;
+		
 		// All other elements
-		int lineno = 30;
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
 			ss << lineno << "   PUNCH w*TOT(\"" << m_vUG4TransportedCompNames[cc] << "\")\n";
 			lineno += 10;
 		}
+		ss << lineno << "   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
 
 		//	append to string
 		stringOut.append(ss.str());
@@ -582,7 +588,7 @@ public:
 		UG_LOG("Selected output values as stored in ug4-s1t (map) for cell " << ug4_cell);
 		UG_LOG(" (" << m_vMapOfAllCompValues.size() << " cells in total (including cell 0):\n");
 
-		print_ug4s1t_map_of_numbers(m_vMapOfAllCompValues[ug4_cell]);
+		//print_ug4s1t_map_of_numbers(m_vMapOfAllCompValues[ug4_cell]);
 		
 		// a second time, by iterating over component names
 		MapOfNumber *conc_for_cell_map = &(m_vMapOfAllCompValues[ug4_cell]);
@@ -600,6 +606,21 @@ public:
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
 			number cmp_val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
 			UG_LOG("\t" << m_vUG4TransportedCompNames[cc] << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+		}
+	}
+
+	// a generic print method - intended to replace all those other 'print_ug4...' methods
+	void print_ug4_components_in_map_for_keys(MapOfNumber &conc_map, const KeyVector* keys) //_and_cell(..., size_t ug4_cell)
+	{
+		
+		std::string key;
+		for (size_t cc = 0; cc < keys->size(); cc++) {
+
+			key = (*keys)[cc];
+			
+			number cmp_val = conc_map[key];
+			UG_LOG("\t" << key << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+
 		}
 	}
 
