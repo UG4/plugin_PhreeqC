@@ -577,6 +577,7 @@ public:
 
 	}
 
+	// methods for printing component values
 	void print_ug4s1t_map_of_numbers(const MapOfNumber &conc_map)
 	{
 		for (MapOfNumber::const_iterator it = conc_map.begin(); it != conc_map.end(); ++it)
@@ -586,9 +587,9 @@ public:
 	void print_ug4s1t_components_for_cell(size_t ug4_cell)
 	{
 		UG_LOG("Selected output values as stored in ug4-s1t (map) for cell " << ug4_cell);
-		UG_LOG(" (" << m_vMapOfAllCompValues.size() << " cells in total (including cell 0):\n");
+		UG_LOG(" (" << m_vMapOfAllCompValues.size() << " cells in total (including cell 0)):\n");
 
-		//print_ug4s1t_map_of_numbers(m_vMapOfAllCompValues[ug4_cell]);
+		print_ug4s1t_map_of_numbers(m_vMapOfAllCompValues[ug4_cell]);
 		
 		// a second time, by iterating over component names
 		MapOfNumber *conc_for_cell_map = &(m_vMapOfAllCompValues[ug4_cell]);
@@ -825,12 +826,13 @@ public:
 		
 	} // End of s1t_fprintf_outflow()
 
+	
 	////////////////////////////////////////////////////////////////////////////
-	// Initialization of PhreeqC - get rid of ug4-s1t part!
+	// init_phreeqc() - initialization 1st of PhreeqC, 2nd of ug4-s1t!
 	////////////////////////////////////////////////////////////////////////////
 	int init_phreeqc(void)
 	{
-		UG_LOG("S1TPhreeqC::init_phreeqc: initialization of PhreeqC - part I: ***\n");
+		UG_LOG("S1TPhreeqC::init_phreeqc - part I: initialization of PhreeqC: ***\n");
 
 		UG_LOG("Setting up a 1-D column of '" << m_numCells << "' cells (cells 1 - " << m_numCells << ", plus one additional cell 0, for realizing inflow conditions).\n");
 
@@ -980,14 +982,21 @@ public:
 		
 
 
-		UG_LOG("*** init_phreeqc - part II: ***\n");
-		
 		// 4. Extract concentrations of cell 0 and 1
 		UG_LOG("\n4.\n Extract concentrations by first  call of copy_selected_output_to_ug4s1t ('RUN_CELLS; -cells 0-1' already executed)\n");
 		copy_selected_output_to_ug4s1t(0, 1);
 		if (m_verbosity > 2) {
-			print_ug4s1t_components_for_cell(0);
-			print_ug4s1t_components_for_cell(1);
+			UG_LOG("\n4.1 Selected output values as stored in ug4-s1t (map) for cell 0:\n");
+			//UG_LOG("   via print_ug4s1t_components_for_cell(0): (TMP)\n");
+			//print_ug4s1t_components_for_cell(0);
+			//UG_LOG("   via print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[0], &m_vAllCompNames): (TMP)\n");
+			print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[0], &m_vAllCompNames);
+
+			UG_LOG("\n4.2 Selected output values as stored in ug4-s1t (map) for cell 1:\n");
+			//UG_LOG("   via print_ug4s1t_components_for_cell(1): (TMP)\n");
+			//print_ug4s1t_components_for_cell(1);
+			//UG_LOG("   via print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[1], &m_vAllCompNames): (TMP)\n");
+			print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[1], &m_vAllCompNames);
 		}
 
 		// 5. Extract inflow and initial values
@@ -995,10 +1004,17 @@ public:
 		m_mUG4InflowValues  = m_vMapOfAllCompValues[0];
 		m_mUG4InitialValues = m_vMapOfAllCompValues[1];
 		if (m_verbosity > 2) {
-			UG_LOG("\n5.1\nInflow values:\n");
-			print_ug4s1t_map_of_numbers(m_mUG4InflowValues);
-			UG_LOG("\n5.2\nInitial values:\n");
-			print_ug4s1t_map_of_numbers(m_mUG4InitialValues);
+			UG_LOG("\n5.1 Inflow values:\n");
+			//UG_LOG("   via print_ug4s1t_map_of_numbers(m_mUG4InflowValues): (TMP)\n");
+			//print_ug4s1t_map_of_numbers(m_mUG4InflowValues);
+			//UG_LOG("   via print_ug4_components_in_map_for_keys(m_mUG4InflowValues, m_vAllCompNames): (TMP)\n");
+			print_ug4_components_in_map_for_keys(m_mUG4InflowValues, &m_vAllCompNames);
+
+			UG_LOG("\n5.2 Initial values:\n");
+			//UG_LOG("   via print_ug4s1t_map_of_numbers(m_mUG4InitialValues): (TMP)\n");
+			//print_ug4s1t_map_of_numbers(m_mUG4InitialValues);
+			//UG_LOG("   via print_ug4_components_in_map_for_keys(m_mUG4InitialValues, m_vAllCompNames): (TMP)\n");
+			print_ug4_components_in_map_for_keys(m_mUG4InitialValues, &m_vAllCompNames);
 		}
 		
 		// 8. Copy initial values to all other cells
@@ -1021,9 +1037,7 @@ public:
 		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
 		extract_outflow_values_of_cell(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
 
-		//UG_LOG("init_phreeqc: First line of outflow output (TMP):\n");
-		//s1t_fprintf_outflow(0);
-		
+	
 		return 0;
 	} // End of init_phreeqc()
 	
@@ -1049,8 +1063,11 @@ public:
 			if (m_verbosity > 3) UG_LOG("   process cell " << ci << "...\n");
 
 			if (m_verbosity > 4) {
-				UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
-				print_ug4s1t_components_for_cell(ci);
+				//UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
+				//UG_LOG("   via print_ug4s1t_components_for_cell(ci): (TMP)\n");
+				//print_ug4s1t_components_for_cell(ci);
+				UG_LOG("   via print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames): (TMP)\n");
+				print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames);
 			}
 
 			// NOTE: If we use only one PhreeqC cell for doing reactions for every
@@ -1091,7 +1108,10 @@ public:
 			copy_selected_output_to_ug4s1t(ci);
 			if (m_verbosity > 4) {
 				UG_LOG("advect_step: conc after  reaction, step " << step << " \n");
-				print_ug4s1t_components_for_cell(ci);
+				//UG_LOG("   via print_ug4s1t_components_for_cell(ci): (TMP)\n");
+				//print_ug4s1t_components_for_cell(ci);
+				//UG_LOG("   via print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames): (TMP)\n");
+				print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames);
 			}
 
 			// Finally update DUMP string (i.e. store new PhreeqC cell content
