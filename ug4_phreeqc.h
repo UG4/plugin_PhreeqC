@@ -505,8 +505,8 @@ public:
 
 		// Totals are only transported components:
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
-			number cmp_val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
-			ss << "            " << m_vUG4TransportedCompNames[cc] << "\t" << cmp_val << "\n";
+			number val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
+			ss << "            " << m_vUG4TransportedCompNames[cc] << "\t" << val << "\n";
 		}
 
 		//	append to string
@@ -531,8 +531,8 @@ public:
 		// a second time, by iterating over component names
 		MapOfNumber *conc_for_cell_map = &(m_vMapOfAllCompValues[ug4_cell]);
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++) {
-			number cmp_val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
-			UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+			number val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
+			UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");
 		}
 	}
 
@@ -542,8 +542,8 @@ public:
 
 		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[ug4_cell];
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
-			number cmp_val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
-			UG_LOG("\t" << m_vUG4TransportedCompNames[cc] << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+			number val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
+			UG_LOG("\t" << m_vUG4TransportedCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");
 		}
 	}
 
@@ -556,15 +556,15 @@ public:
 
 			key = (*keys)[cc];
 			
-			number cmp_val = conc_map[key];
-			UG_LOG("\t" << key << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+			number val = conc_map[key];
+			UG_LOG("\t" << key << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");
 
 		}
 	}
 
 	// A method for extracting the values for a given cell, typically the last
 	// cell in the column, as outflow values.
-	void extract_outflow_values_of_cell(size_t ug4_cell, size_t step, const KeyVector* keys)
+	void extract_outflow_values_of_cell(MapOfNumber &conc_map, const KeyVector* keys, size_t step) //, size_t ug4_cell
 	{
 		
 		std::string key;
@@ -572,7 +572,7 @@ public:
 
 			key = (*keys)[cc];
 			
-			number val = (m_vMapOfAllCompValues[ug4_cell])[key];
+			number val = conc_map[key];
 			m_mUG4OutflowValuesOverShifts[key].push_back(val);
 		}
 		m_mUG4OutflowValuesOverShifts["step"].push_back(step);
@@ -713,23 +713,26 @@ public:
 		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
 	} // end of copy_selected_output_to_ug4s1t (for one cell)
 
-	void s1t_fprintf_outflow(size_t step)
+	void print_outflow(size_t step)
 	{
 		std::stringstream ss;
 
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
-		gnuplot_outfilename(filename, m_GnuplotFileBasename, m_numCells, step);
+		std::string tmp_str;
+		tmp_str = m_GnuplotFileBasename;
+			
+		gnuplot_outfilename(filename, tmp_str.append("_bt"), 40, step);
 
 		//	open file
 		FILE* file;
 		file = fopen(filename.c_str(), "w");
 		if (file == NULL)
-			UG_THROW("# s1t_fprintf_outflow: Cannot print to file.");
+			UG_THROW("# print_outflow: Cannot print to file.");
 
-		UG_LOG("s1t_fprintf_outflow: Print outflow values to file '" << filename << "' ...");
+		UG_LOG("print_outflow: Print outflow values to file '" << filename << "' ...");
 		// 	Write to file
-		fprintf(file, "# Outflow values printed by 's1t_fprintf_outflow()':\n");
+		fprintf(file, "# Outflow values printed by 'print_outflow()':\n");
 		fprintf(file, "# Content of cell: %4lu, step = %4lu \n", m_numCells, step);
 
 		// Header with format
@@ -745,7 +748,7 @@ public:
 		// Values - get vector for one key to determine length of output (number of shifts):
 		std::vector<number> *outconc_for_key = &(m_mUG4OutflowValuesOverShifts["step"]);
 		size_t nShifts = outconc_for_key->size();
-		//UG_LOG("s1t_fprintf_outflow: nShifts = " << nShifts << "\n");
+		//UG_LOG("print_outflow: nShifts = " << nShifts << "\n");
 
 		for (size_t cs = 0; cs < nShifts; ++cs) {
 			for (MapOfVectorOfNumbers::iterator it = m_mUG4OutflowValuesOverShifts.begin(); it != m_mUG4OutflowValuesOverShifts.end(); ++it) {
@@ -761,7 +764,7 @@ public:
 
 		UG_LOG(" done!\n");
 		
-	} // End of s1t_fprintf_outflow()
+	} // End of printf_outflow()
 
 	
 	////////////////////////////////////////////////////////////////////////////
@@ -1081,6 +1084,7 @@ public:
 		MapOfNumber *conc_for_cell_map;
 		
 		// loop subsets
+		UG_LOG("\n8.\n Set initial values (by copying initial values to all other cells):\n");
 		UG_LOG(" init_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
 		for (size_t i = 0; i < m_ssGrp.size(); ++i)
 		{
@@ -1150,15 +1154,16 @@ public:
 				//fprintf(file, "%g \t", m_aaNumber[vrt]);
 				// TMP Test - END!
 				
+				// Extract values of last "cell" (outflow values - only transported components)
+				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
+				// TODO: Generalize condition for "middle of outflow subset"
+				if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) ) {
+					UG_LOG("init_phreeqc: print outflow values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
+					extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, 0); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
+				}
+
 			} // end loop over vertices
 		} // end loop over subsets
-
-///// TODO: Extract only for one vertex on subset "Outflow"
-		// Sowas wie: if ( (m_ssGrp.name(si) == "Outflow") && (glob_pos[1] = "Mitte") )
-		// Extract values of last cell (outflow values - only transported components)
-		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values_of_cell(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
-/////						
 
 		UG_LOG(" done!\n");
 		fclose(file);
@@ -1338,14 +1343,16 @@ public:
 				//fprintf(file, "%g \t", m_aaNumber[vrt]);
 				// TMP Test - END!
 
+				// Extract values of last "cell" (outflow values - only transported components)
+				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
+				// TODO: Generalize condition for "middle of outflow subset"
+				if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) ) {
+					UG_LOG("call_phreeqc: print outflow values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
+					extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, step); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
+				}
+
 			} // loop over vertices in subset - END
 		} // loop over subsets - END
-
-///// TODO: Extract only for one vertex on subset "Outflow"
-		// Extract values of last cell (outflow values - only transported components)
-		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values_of_cell(m_numCells, step, m_vUG4OutflowCompNames);
-/////						
 
 		UG_LOG(" done!\n");
 		fclose(file);

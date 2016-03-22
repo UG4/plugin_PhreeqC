@@ -1063,10 +1063,10 @@ public:
 			if (m_verbosity > 3) UG_LOG("   process cell " << ci << "...\n");
 
 			if (m_verbosity > 4) {
-				//UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
+				UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
 				//UG_LOG("   via print_ug4s1t_components_for_cell(ci): (TMP)\n");
 				//print_ug4s1t_components_for_cell(ci);
-				UG_LOG("   via print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames): (TMP)\n");
+				//UG_LOG("   via print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames): (TMP)\n");
 				print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames);
 			}
 
