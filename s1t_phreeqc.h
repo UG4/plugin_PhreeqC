@@ -568,8 +568,8 @@ public:
 
 		// Totals are only transported components:
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
-			number cmp_val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
-			ss << "            " << m_vUG4TransportedCompNames[cc] << "\t" << cmp_val << "\n";
+			number val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
+			ss << "            " << m_vUG4TransportedCompNames[cc] << "\t" << val << "\n";
 		}
 
 		//	append to string
@@ -594,8 +594,8 @@ public:
 		// a second time, by iterating over component names
 		MapOfNumber *conc_for_cell_map = &(m_vMapOfAllCompValues[ug4_cell]);
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++) {
-			number cmp_val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
-			UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+			number val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
+			UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");
 		}
 	}
 
@@ -605,8 +605,8 @@ public:
 
 		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[ug4_cell];
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
-			number cmp_val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
-			UG_LOG("\t" << m_vUG4TransportedCompNames[cc] << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+			number val = (*conc_for_cell_map)[m_vUG4TransportedCompNames[cc]];
+			UG_LOG("\t" << m_vUG4TransportedCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");
 		}
 	}
 
@@ -619,15 +619,15 @@ public:
 
 			key = (*keys)[cc];
 			
-			number cmp_val = conc_map[key];
-			UG_LOG("\t" << key << " :\t" << std::scientific << cmp_val << " (via iterating over cmp names)\n");
+			number val = conc_map[key];
+			UG_LOG("\t" << key << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");
 
 		}
 	}
 
 	// A method for extracting the values for a given cell, typically the last
 	// cell in the column, as outflow values.
-	void extract_outflow_values_of_cell(size_t ug4_cell, size_t step, const KeyVector* keys)
+	void extract_outflow_values_of_cell(MapOfNumber &conc_map, const KeyVector* keys, size_t step)
 	{
 		
 		std::string key;
@@ -635,7 +635,7 @@ public:
 
 			key = (*keys)[cc];
 			
-			number val = (m_vMapOfAllCompValues[ug4_cell])[key];
+			number val = conc_map[key];
 			m_mUG4OutflowValuesOverShifts[key].push_back(val);
 		}
 		m_mUG4OutflowValuesOverShifts["step"].push_back(step);
@@ -738,7 +738,7 @@ public:
 
 	void copy_selected_output_to_ug4s1t(size_t ug4_cell)
 	{
-		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t for cell [" << ug4_cell << "]\n");
+		if (m_verbosity > 8) UG_LOG("copy_selected_output_to_ug4s1t for cell [" << ug4_cell << "]\n");
 		
 		VAR v;
 		::VarInit(&v);
@@ -756,27 +756,27 @@ public:
 		MapOfNumber tmp_conc_map;
 
 		size_t ri = 1; // only one row with data (row index 1) expected in this case!
-		if (m_verbosity > 6) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
+		if (m_verbosity > 8) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
 		for (size_t cj = 0; cj < nCols; ++cj) {
-			if (m_verbosity > 6) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
+			if (m_verbosity > 8) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
 			if (m_IPHreeqc.GetSelectedOutputValue(ri, cj, &v) == VR_OK) {
 				//if (v.type == TT_DOUBLE) { // if should be not necessary - values in the next rows should always be doubles
-					if (m_verbosity > 8) UG_LOG("" << std::scientific << v.dVal << "\t");
+					if (m_verbosity > 9) UG_LOG("" << std::scientific << v.dVal << "\t");
 					tmp_conc_map[m_vAllCompNames[cj]] = v.dVal;
 				//}
 			}
 			::VarClear(&v);
 		}
-		if (m_verbosity > 8) UG_LOG("\n");
+		if (m_verbosity > 9) UG_LOG("\n");
 
 		m_vMapOfAllCompValues[ug4_cell] = tmp_conc_map;
 
-		if (m_verbosity > 6) UG_LOG(" done!\n");
+		if (m_verbosity > 8) UG_LOG(" done!\n");
 
-		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
+		if (m_verbosity > 8) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
 	} // end of copy_selected_output_to_ug4s1t (for one cell)
 
-	void s1t_fprintf_outflow(size_t step)
+	void print_outflow(size_t step)
 	{
 		std::stringstream ss;
 
@@ -788,11 +788,11 @@ public:
 		FILE* file;
 		file = fopen(filename.c_str(), "w");
 		if (file == NULL)
-			UG_THROW("# s1t_fprintf_outflow: Cannot print to file.");
+			UG_THROW("# print_outflow: Cannot print to file.");
 
-		UG_LOG("s1t_fprintf_outflow: Print outflow values to file '" << filename << "' ...");
+		UG_LOG("print_outflow: Print outflow values to file '" << filename << "' ...");
 		// 	Write to file
-		fprintf(file, "# Outflow values printed by 's1t_fprintf_outflow()':\n");
+		fprintf(file, "# Outflow values printed by 'print_outflow()':\n");
 		fprintf(file, "# Content of cell: %4lu, step = %4lu \n", m_numCells, step);
 
 		// Header with format
@@ -808,7 +808,7 @@ public:
 		// Values - get vector for one key to determine length of output (number of shifts):
 		std::vector<number> *outconc_for_key = &(m_mUG4OutflowValuesOverShifts["step"]);
 		size_t nShifts = outconc_for_key->size();
-		//UG_LOG("s1t_fprintf_outflow: nShifts = " << nShifts << "\n");
+		//UG_LOG("print_outflow: nShifts = " << nShifts << "\n");
 
 		for (size_t cs = 0; cs < nShifts; ++cs) {
 			for (MapOfVectorOfNumbers::iterator it = m_mUG4OutflowValuesOverShifts.begin(); it != m_mUG4OutflowValuesOverShifts.end(); ++it) {
@@ -824,12 +824,13 @@ public:
 
 		UG_LOG(" done!\n");
 		
-	} // End of s1t_fprintf_outflow()
+	} // End of print_outflow()
 
 	
 	////////////////////////////////////////////////////////////////////////////
 	// init_phreeqc() - initialization 1st of PhreeqC, 2nd of ug4-s1t!
 	////////////////////////////////////////////////////////////////////////////
+	
 	int init_phreeqc(void)
 	{
 		UG_LOG("S1TPhreeqC::init_phreeqc - part I: initialization of PhreeqC: ***\n");
@@ -1020,6 +1021,7 @@ public:
 		// 8. Copy initial values to all other cells
 		UG_LOG("\n8.\n Set initial values (by copying initial values to all other cells):\n");
 		for (size_t ci = 2; ci <= m_numCells; ++ci) {
+			if (m_verbosity > 4) UG_LOG("\n Copy initial values for cell " << ci << " - TMP\n");
 			m_vMapOfAllCompValues[ci] = m_mUG4InitialValues;
 		}
 
@@ -1034,8 +1036,8 @@ public:
 		}
 		
 		// Extract values of last cell (outflow values - only transported components)
-		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values_of_cell(m_numCells, 0, m_vUG4OutflowCompNames); // 0 = step 0 - initial condition
+		// from map m_vMapOfAllCompValues - can be printed by print_outflow():
+		extract_outflow_values_of_cell(m_vMapOfAllCompValues[m_numCells], m_vUG4OutflowCompNames, 0); // 0 = step 0 - initial condition
 
 	
 		return 0;
@@ -1060,10 +1062,10 @@ public:
 		// Do reaction step for each cell
 		for (size_t ci = 1; ci <= m_numCells; ++ci)
 		{
-			if (m_verbosity > 3) UG_LOG("   process cell " << ci << "...\n");
+			if (m_verbosity > 3) UG_LOG("\n   process cell " << ci << " ...\n");
 
-			if (m_verbosity > 4) {
-				UG_LOG("advect_step: conc before  reaction, step " << step << " \n");
+			if (m_verbosity > 9) {
+				UG_LOG("  advect_step: conc before  reaction, step " << step << " \n");
 				//UG_LOG("   via print_ug4s1t_components_for_cell(ci): (TMP)\n");
 				//print_ug4s1t_components_for_cell(ci);
 				//UG_LOG("   via print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames): (TMP)\n");
@@ -1124,8 +1126,8 @@ public:
 		}
 
 		// Extract values of last cell (outflow values - only transported components)
-		// from map m_vMapOfAllCompValues - can be printed by s1t_fprintf_outflow():
-		extract_outflow_values_of_cell(m_numCells, step, m_vUG4OutflowCompNames);
+		// from map m_vMapOfAllCompValues - can be printed by print_outflow():
+		extract_outflow_values_of_cell(m_vMapOfAllCompValues[m_numCells], m_vUG4OutflowCompNames, step);
 
 		UG_LOG(" done!\n");
 

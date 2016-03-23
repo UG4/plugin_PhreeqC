@@ -564,7 +564,7 @@ public:
 
 	// A method for extracting the values for a given cell, typically the last
 	// cell in the column, as outflow values.
-	void extract_outflow_values_of_cell(MapOfNumber &conc_map, const KeyVector* keys, size_t step) //, size_t ug4_cell
+	void extract_outflow_values_of_cell(MapOfNumber &conc_map, const KeyVector* keys, size_t step)
 	{
 		
 		std::string key;
@@ -675,7 +675,7 @@ public:
 
 	void copy_selected_output_to_ug4s1t(size_t ug4_cell)
 	{
-		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t for cell [" << ug4_cell << "]\n");
+		if (m_verbosity > 8) UG_LOG("copy_selected_output_to_ug4s1t for cell [" << ug4_cell << "]\n");
 		
 		VAR v;
 		::VarInit(&v);
@@ -693,24 +693,24 @@ public:
 		MapOfNumber tmp_conc_map;
 
 		size_t ri = 1; // only one row with data (row index 1) expected in this case!
-		if (m_verbosity > 6) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
+		if (m_verbosity > 8) UG_LOG("   extract selected output for row " << ri << " (cell " << ri-1 << ") ...");
 		for (size_t cj = 0; cj < nCols; ++cj) {
-			if (m_verbosity > 6) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
+			if (m_verbosity > 8) UG_LOG("Col " << cj << " (" << m_vAllCompNames[cj] << "): \t");
 			if (m_IPHreeqc.GetSelectedOutputValue(ri, cj, &v) == VR_OK) {
 				//if (v.type == TT_DOUBLE) { // if should be not necessary - values in the next rows should always be doubles
-					if (m_verbosity > 8) UG_LOG("" << std::scientific << v.dVal << "\t");
+					if (m_verbosity > 9) UG_LOG("" << std::scientific << v.dVal << "\t");
 					tmp_conc_map[m_vAllCompNames[cj]] = v.dVal;
 				//}
 			}
 			::VarClear(&v);
 		}
-		if (m_verbosity > 8) UG_LOG("\n");
+		if (m_verbosity > 9) UG_LOG("\n");
 
 		m_vMapOfAllCompValues[ug4_cell] = tmp_conc_map;
 
-		if (m_verbosity > 6) UG_LOG(" done!\n");
+		if (m_verbosity > 8) UG_LOG(" done!\n");
 
-		if (m_verbosity > 6) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
+		if (m_verbosity > 8) UG_LOG("copy_selected_output_to_ug4s1t - END!\n");
 	} // end of copy_selected_output_to_ug4s1t (for one cell)
 
 	void print_outflow(size_t step)
@@ -764,7 +764,7 @@ public:
 
 		UG_LOG(" done!\n");
 		
-	} // End of printf_outflow()
+	} // End of print_outflow()
 
 	
 	////////////////////////////////////////////////////////////////////////////
@@ -1083,7 +1083,7 @@ public:
 
 		MapOfNumber *conc_for_cell_map;
 		
-		// loop subsets
+		// loop subsets, for each subset loop vertices, for each vertex loop dofs
 		UG_LOG("\n8.\n Set initial values (by copying initial values to all other cells):\n");
 		UG_LOG(" init_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
 		for (size_t i = 0; i < m_ssGrp.size(); ++i)
@@ -1097,9 +1097,9 @@ public:
 			fprintf(file, "# Subset %s (index %4d):\n", m_ssGrp.name(si), si);
 		
 			// Choose map for setting inflow and initial values
-			//if (si == 3) // Or: if (m_ssGrp.name(si) == "Inflow")
-			//	conc_for_cell_map = &m_mUG4InflowValues;
-			//else
+			if (si == 3) // Or: if (m_ssGrp.name(si) == "Inflow")
+				conc_for_cell_map = &m_mUG4InflowValues;
+			else
 				conc_for_cell_map = &m_mUG4InitialValues;
 
 			// 	iterate over all elements (which are actually vertices here ...)
@@ -1114,7 +1114,11 @@ public:
 				position_type glob_pos = aaPos[vrt];
 				for (int ii = 0; ii < m_dim; ++ii)
 					fprintf(file, "%9g \t", glob_pos[ii]);
-			
+
+				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
+					UG_LOG("\n Copy initial values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - TMP\n");
+				} // TMP
+				
 				// 8. Copy inflow values on subset "Inflow", and initial values to all other vertices/cells
 				// loop over all components (and all dofs - only one dof per component currently supposed)
 				number val;
@@ -1135,6 +1139,10 @@ public:
 						DoFRef(*spGridFct, ind[i]) = val;
 						// ... and print it to file
 						fprintf(file, "%10g \t", val);
+						// ... and also to shell / log file - TMP
+						if ( (m_verbosity > 9) && (glob_pos[1] == 0.01) ) { // TMP
+							 UG_LOG("\t" << m_vAllCompNames[fct] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
+						} // TMP
 	
 					}
 				} // loop over all components - END
@@ -1158,14 +1166,14 @@ public:
 				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 				// TODO: Generalize condition for "middle of outflow subset"
 				if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) ) {
-					UG_LOG("init_phreeqc: print outflow values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
-					extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, 0); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
+					UG_LOG("init_phreeqc: print outflow values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP)\n\n");
+					extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, 0); // 1 = cell number; 0 = step 0 - initial condition
 				}
 
 			} // end loop over vertices
 		} // end loop over subsets
 
-		UG_LOG(" done!\n");
+		UG_LOG("Initialization done!\n");
 		fclose(file);
 
 	} // End of init_phreeqc (former: init_phreeqc_ug4())
@@ -1219,7 +1227,8 @@ public:
 		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
 
 		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
-		// loop subsets
+
+		// loop subsets, for each subset loop vertices, for each vertex loop dofs
 		UG_LOG(" call_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
 		for (size_t i = 0; i < m_ssGrp.size(); ++i)
 		{
@@ -1243,8 +1252,8 @@ public:
 				for (int ii = 0; ii < m_dim; ++ii)
 					fprintf(file, "%9g \t", glob_pos[ii]);
 			
-				if (m_verbosity > 4) {
-					UG_LOG("              do reactions for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") - TMP\n");
+				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+					UG_LOG("\n Do reactions for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") - TMP\n");
 				}
 				
 				// 1.   Transfer solution data ug4 ==> PhreeqC:
@@ -1278,10 +1287,10 @@ public:
 				make_solution_modify_string(modify_and_run_str, 1, 1); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
 			                                                           // 2nd int: ug4 cell index
 				// ... and run string
-				make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
+				make_run_string(m_RunCellsString,   1); // 1 - we have only one PhreeqC cell!
 				modify_and_run_str.append(m_RunCellsString);
 
-				if (m_verbosity > 4) {
+				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
 					UG_LOG("\nmodify_and_run_str:\n");
 					UG_LOG("<quote>\n");
 					UG_LOG("\n"); // (additional new line for easier comparison)
@@ -1301,10 +1310,10 @@ public:
 				// 3. Transfer result values from PhreeqC back to ==> ug4:
 				// 3.1 Execute copy_selected_output_to_ug4()
 				copy_selected_output_to_ug4s1t(1);
-				if (m_verbosity > 4) {
-					UG_LOG("call_phreeqc: conc after  reaction, step " << step << " \n");
+				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+					UG_LOG("  call_phreeqc: conc after  reaction, step " << step << " \n");
 					//print_ug4s1t_components_for_cell(1);
-					print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[1], &m_vAllCompNames);
+					//print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[1], &m_vAllCompNames); // commented out here because print out is now done directly after setting ug4 vals
 				}
 				// 3.2 Extract values from PhreeqC's selected output:
 				//     2nd loop over all components
@@ -1325,6 +1334,10 @@ public:
 						DoFRef(*spGridFct, ind[i]) = val;
 						// ... and print it to file
 						fprintf(file, "%10g \t", val);
+						// ... and also to shell / log file - TMP
+						if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
+							 UG_LOG("\t" << m_vAllCompNames[fct] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
+						} // TMP
 					}
 				} // 2nd loop over all components - END
 				fprintf(file, "\n");
