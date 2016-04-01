@@ -198,6 +198,7 @@ private:
 	int m_verbosity;
 	size_t m_numCells;
 	size_t m_numTransportedComps;
+	size_t m_evalpoint = 40;      // cell for which "breakthrough curve" is determined (normally last cell, at outflow boundary)
 
 public:
 
@@ -271,6 +272,13 @@ public:
 	void set_verbosity(int verblevel) {
 		UG_LOG("S1TPhreeqC::set_verbosity: Set verbosity level to '" << verblevel << "'!\n");
 		m_verbosity = verblevel;
+	}
+
+
+	//	Set evaluation point
+	void set_evalpoint(size_t cell) {
+		UG_LOG("UG4PhreeqC::set_evalpoint: Set evaluation point to cell " << cell << "\n");
+		m_evalpoint = cell;
 	}
 
 // Some helper methods	
@@ -782,7 +790,7 @@ public:
 
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
-		gnuplot_outfilename(filename, m_GnuplotFileBasename, m_numCells, step);
+		gnuplot_outfilename(filename, m_GnuplotFileBasename, m_evalpoint, step);
 
 		//	open file
 		FILE* file;
@@ -1062,7 +1070,7 @@ public:
 		// Do reaction step for each cell
 		for (size_t ci = 1; ci <= m_numCells; ++ci)
 		{
-			if (m_verbosity > 3) UG_LOG("\n   process cell " << ci << " ...\n");
+			if (m_verbosity > 3) UG_LOG("\n\n   process cell " << ci << " ...\n");
 
 			if (m_verbosity > 9) {
 				UG_LOG("  advect_step: conc before  reaction, step " << step << " \n");

@@ -254,6 +254,7 @@ private:
 	int m_verbosity;
 	size_t m_numCells;
 	size_t m_numTransportedComps;
+	MathVector<2> m_evalpoint;      // point for which "breakthrough curve" is determined (normally last cell, at outflow boundary)
 
 public:
 
@@ -332,8 +333,16 @@ public:
 		m_verbosity = verblevel;
 	}
 
+
+	//	Set evaluation point
+	void set_evalpoint(number x, number y) {
+		UG_LOG("UG4PhreeqC::set_evalpoint: Set evaluation point to [" << x << ", " << y << "]!\n");
+		m_evalpoint[0] = x;
+		m_evalpoint[1] = y;
+	}
+
 // Some helper methods	
-	void gnuplot_outfilename(std::string& nameOut, std::string nameIn, int si, int step)
+	void gnuplot_outfilename(std::string& nameOut, std::string nameIn, number si, int step)
 	{
 		//	copy name
 		nameOut = nameIn;
@@ -722,7 +731,7 @@ public:
 		std::string tmp_str;
 		tmp_str = m_GnuplotFileBasename;
 			
-		gnuplot_outfilename(filename, tmp_str.append("_bt"), 40, step);
+		gnuplot_outfilename(filename, tmp_str.append("_bt"), m_evalpoint[0], step);
 
 		//	open file
 		FILE* file;
@@ -1097,11 +1106,16 @@ public:
 			fprintf(file, "# Subset %s (index %4d):\n", m_ssGrp.name(si), si);
 		
 			// Choose map for setting inflow and initial values
-			if (si == 3) // Or: if (m_ssGrp.name(si) == "Inflow")
+			if (m_ssGrp.name(si) == "Inflow") {
 				conc_for_cell_map = &m_mUG4InflowValues;
-			else
+				UG_LOG("\nTMP. Values at inflow boundary - TMP\n");
+				print_ug4_components_in_map_for_keys(*conc_for_cell_map, &m_vAllCompNames);
+			} else {
 				conc_for_cell_map = &m_mUG4InitialValues;
-
+				UG_LOG("\nTMP. Initial values at other boundaries - TMP\n");
+				print_ug4_components_in_map_for_keys(*conc_for_cell_map, &m_vAllCompNames);
+			}
+			
 			// 	iterate over all elements (which are actually vertices here ...)
 			iterEnd = spGridFct->template end<Vertex>(si);
 			iter = spGridFct->template begin<Vertex>(si);
@@ -1165,8 +1179,9 @@ public:
 				// Extract values of last "cell" (outflow values - only transported components)
 				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 				// TODO: Generalize condition for "middle of outflow subset"
-				if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) ) {
-					UG_LOG("init_phreeqc: print outflow values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP)\n\n");
+				//if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) )
+				if ( (glob_pos[0] == m_evalpoint[0]) && (glob_pos[1] == m_evalpoint[1]) ) {
+					UG_LOG("init_phreeqc: extract values for vertex at eval point [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
 					extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, 0); // 1 = cell number; 0 = step 0 - initial condition
 				}
 
@@ -1227,7 +1242,7 @@ public:
 		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
 
 		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
-
+		
 		// loop subsets, for each subset loop vertices, for each vertex loop dofs
 		UG_LOG(" call_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
 		for (size_t i = 0; i < m_ssGrp.size(); ++i)
@@ -1242,6 +1257,47 @@ public:
 			// 	iterate over all elements (which are actually vertices here ...)
 			iterEnd = spGridFct->template end<Vertex>(si);
 			iter = spGridFct->template begin<Vertex>(si);
+
+			// TODO: no reactions at inflow boundaries - correct?
+			if (strcmp(m_ssGrp.name(si), "Inflow") == 0) {
+				for (; iter != iterEnd; ++iter)
+				{
+					//	get element (vertex)
+					Vertex* vrt = *iter;
+					position_type glob_pos = aaPos[vrt];
+
+					// Extract values of last "cell" (outflow values - only transported components)
+					// from map m_vMapOfAllCompValues - can be printed by print_outflow():
+					// TODO: Generalize condition for "middle of outflow subset"
+					if (glob_pos[1] == 0.01) {
+						number val;
+						//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+						for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+						{
+							//const char *cmp = m_vAllCompNames[cc].c_str();
+							//fct = spGridFct->fct_id_by_name(cmp);
+
+							//	get multiindices of element
+							spGridFct->dof_indices(vrt, fct, ind);
+
+							// 	loop all dofs
+							for (size_t i = 0; i < ind.size(); ++i)
+							{
+								// copy current concentrations in map for print out
+								(*conc_for_cell_map)[m_vAllCompNames[fct]] = DoFRef(*spGridFct, ind[i]);
+							}
+						}
+						if ( m_evalpoint[0] == 0.0) {
+							UG_LOG("call_phreeqc: extract values for vertex at eval point [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
+							extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, step); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
+						}
+					}
+					continue; //MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[0];
+				} // loop over vertices in subset - END
+			} //else {
+			//MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
+			//}
+				 
 			for (; iter != iterEnd; ++iter)
 			{
 				//	get element (vertex)
@@ -1359,8 +1415,9 @@ public:
 				// Extract values of last "cell" (outflow values - only transported components)
 				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 				// TODO: Generalize condition for "middle of outflow subset"
-				if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) ) {
-					UG_LOG("call_phreeqc: print outflow values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
+				//if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) )
+				if ( (glob_pos[0] == m_evalpoint[0]) && (glob_pos[1] == m_evalpoint[1]) ) {
+					UG_LOG("call_phreeqc: extract values for vertex at eval point [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
 					extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, step); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
 				}
 
