@@ -1270,7 +1270,6 @@ public:
 					// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 					// TODO: Generalize condition for "middle of outflow subset"
 					if (glob_pos[1] == 0.01) {
-						number val;
 						//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 						for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
 						{
@@ -1429,6 +1428,113 @@ public:
 
 	} // End of call_phreeqc()
 
+	////////////////////////////////////////////////////////////////////////////
+	// A simple advection algorithm - advect by shifting content of each cell
+	// one cell to the right
+	////////////////////////////////////////////////////////////////////////////
+	int ug4_advection_step(TGridFunction* spGridFct,
+						  const char* subsets,
+						  size_t step,
+						  number time)
+	{
+		UG_LOG("   ug_advection_step:!\n");
+		// Do advection step by simply shifting values from left to right
+
+		// Idea: Find vertices by coordinates - is there a function/method to accomplish this? FindVertexByCoordiante(), defined in vertex_util.cpp?
+		// Vertex* FindVertexByCoordiante(vector3& coord, VertexIterator iterBegin, VertexIterator iterEnd,	Grid::VertexAttachmentAccessor<APosition>& aaPos)
+		// along a line through the ("Example 11") column (of 40 cells/vertices),
+		size_t nVerticesInXDir = 41;
+
+//	domain type and position_type
+		typedef typename TGridFunction::domain_type domain_type;
+		typedef typename domain_type::position_type position_type;
+
+// get position accessor
+		const typename domain_type::position_accessor_type& aaPos
+			= spGridFct->domain()->position_accessor();
+
+		std::vector<DoFIndex> ind;
+		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
+
+		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
+		
+		// Find vertices along a line through the ("Example 11") column (of 40 cells/vertices),
+		std::vector<Vertex*> vVertexList(nVerticesInXDir, NULL);
+		for (size_t ci = 0; ci < nVerticesInXDir; ++ci)
+		{
+			vector2 coord(ci*0.002, 0.01);
+			
+		// loop subsets, for each subset loop vertices
+		for (size_t i = 0; i < m_ssGrp.size(); ++i)
+		{
+			//	get subset index
+			const int si = m_ssGrp[i];
+
+			// 	iterate over all elements (which are actually vertices here ...)
+			iterEnd = spGridFct->template end<Vertex>(si);
+			iter = spGridFct->template begin<Vertex>(si);
+
+			for (; iter != iterEnd; ++iter)
+			{
+				//	get element (vertex)
+				Vertex* vrt = *iter;
+
+				//	get global position
+				position_type glob_pos = aaPos[vrt];
+				
+				number distSq = VecDistanceSq(coord, glob_pos);
+
+				if(distSq < 1.0e-6) {
+					UG_LOG("Cell " << ci << " at point [" << coord[0] << ", " << coord[1] << "]: vertex at [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") found - (TMP):\n");
+					vVertexList[ci] = vrt;
+					break;
+				}
+					
+			} // loop over vertices in subset - END
+		} // loop over subsets - END
+	
+		} // loop over x coordinate - END
+		UG_LOG("   ug_advection_step: loop over x coordinate finished!\n");
+		
+		if (m_verbosity > -1) UG_LOG("   ug_advection_step, step  " << step << " : shift one cell to the right ...");
+		// shift values from let to right:
+		std::vector<DoFIndex> indMinus1;
+		for (size_t ci = nVerticesInXDir-1; ci > 0 ; --ci) {
+			if (m_verbosity > 8) UG_LOG("   Copy cell " << ci-1 << " to cell " << ci << "\n");
+			//m_vMapOfAllCompValues[ci] = m_vMapOfAllCompValues[ci-1];
+
+			//	get element (vertex)
+			Vertex* vrt       = vVertexList[ci];
+			Vertex* vrtMinus1 = vVertexList[ci-1];
+
+			for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+			{
+				//	get multiindices of element
+				spGridFct->dof_indices(vrt, fct, ind);
+				spGridFct->dof_indices(vrtMinus1, fct, indMinus1);
+
+				// 	loop all dofs
+				for (size_t i = 0; i < ind.size(); ++i)
+					DoFRef(*spGridFct, ind[i]) = DoFRef(*spGridFct, indMinus1[i]);
+			} // loop over all components - END
+		}
+
+		// Apply inflow condition on very first (left) vertex in column:
+		UG_LOG("   Apply inflow condition to vertex at x = 0.0\n");
+		for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+		{
+			//	get multiindices of element
+			spGridFct->dof_indices(vVertexList[0], fct, ind);
+
+			// 	loop all dofs
+			for (size_t i = 0; i < ind.size(); ++i)
+				DoFRef(*spGridFct, ind[i]) = m_mUG4InflowValues[m_vAllCompNames[fct]];
+		} // loop over all components - END
+		
+		UG_LOG(" done!\n");
+
+		return 0;
+	} // End of ug4_advection_step()
 //private:
 //protected:
 };

@@ -1043,9 +1043,9 @@ public:
 			m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
 		}
 		
-		// Extract values of last cell (outflow values - only transported components)
+		// Extract values of eval cell (normally last cell of a column; outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by print_outflow():
-		extract_outflow_values_of_cell(m_vMapOfAllCompValues[m_numCells], m_vUG4OutflowCompNames, 0); // 0 = step 0 - initial condition
+		extract_outflow_values_of_cell(m_vMapOfAllCompValues[m_evalpoint], m_vUG4OutflowCompNames, 0); // 0 = step 0 - initial condition
 
 	
 		return 0;
@@ -1060,10 +1060,11 @@ public:
 		// Do advection step by simply shifting values from left to right
 		if (m_verbosity > -1) UG_LOG("   s1t_advection_step, step  " << step << " : shift one cell to the right ...");
 		for (size_t ci = m_numCells; ci > 1 ; --ci) {
-			if (m_verbosity > 8) UG_LOG("   Copy cell " << ci-2 << " to cell " << ci -1 << "\n");
+			if (m_verbosity > 8) UG_LOG("   Copy cell " << ci-1 << " to cell " << ci << "\n");
 			m_vMapOfAllCompValues[ci] = m_vMapOfAllCompValues[ci-1];
 		}
 		// Apply inflow condition:
+		UG_LOG("   Apply inflow condition to cell 1\n");
 		m_vMapOfAllCompValues[1] = m_mUG4InflowValues;
 		UG_LOG(" done!\n");
 
@@ -1133,9 +1134,9 @@ public:
 			m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
 		}
 
-		// Extract values of last cell (outflow values - only transported components)
+		// Extract values of eval cell (normally last cell of a column; outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by print_outflow():
-		extract_outflow_values_of_cell(m_vMapOfAllCompValues[m_numCells], m_vUG4OutflowCompNames, step);
+		extract_outflow_values_of_cell(m_vMapOfAllCompValues[m_evalpoint], m_vUG4OutflowCompNames, step);
 
 		UG_LOG(" done!\n");
 
