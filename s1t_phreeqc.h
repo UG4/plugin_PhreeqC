@@ -165,6 +165,16 @@ private:
 	const char* m_PhreeqCOutputfile;
 	const char* m_GnuplotFileBasename;
 
+	std::string m_CompUnit;
+
+	KeyVector m_vPhreeqCKeywords;
+	bool m_UsePhreeqCKeyword_SOLUTION           = false; // is probably always contained in PhreeqC input but keyword can apparently be omitted in DUMP string 
+	bool m_UsePhreeqCKeyword_EXCHANGE           = false;
+	bool m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES = false;
+	bool m_UsePhreeqCKeyword_SURFACE            = false;
+	bool m_UsePhreeqCKeyword_GAS_PHASE          = false;
+	bool m_UsePhreeqCKeyword_SOLID_SOLUTION     = false;
+	
 	// Members for an implementation of "ug4-s1t-phreeqc" - a "simple 1-D transport" (s1t)
 	// coupled with PhreeQc, based on ug4 - but not using its dof's, as a proof of concept:
 	// Containers holding names and values of components
@@ -238,12 +248,50 @@ public:
 	}
 
 	//	Setup PhreeqC problem
-	void phreeqc_problem_setup(const char* fname, const char* cmpnames, int ncells) {
-		// Base name of Gnuplot file / DUMP file
+	void phreeqc_problem_setup(const char* fname,
+							   const char* keywords,
+							   const char* cmpnames, const char* cmpunit,
+							   int ncells)
+	{
+		
+		// 1. Base name of Gnuplot file / DUMP file
 		UG_LOG("S1TPhreeqC::phreeqc_problem_setup: Base name of Gnuplot file: '" << fname << "'.\n");
 		m_GnuplotFileBasename = fname;
 		
-		// Set names of PhreeqC's reactants that are transported by ug4 ("pollutants"
+		// 2. PhreeqC keywords that should be used for construction of DUMP strings
+		UG_LOG("S1TPhreeqC::phreeqc_problem_setup: Construct dump strings containing the following keywords:\n");
+		std::string keywordsString(keywords);
+		TokenizeString(keywordsString, m_vPhreeqCKeywords, ',');
+		for (size_t i = 0; i < m_vPhreeqCKeywords.size(); i++)
+		{
+			if (m_vPhreeqCKeywords[i].compare("solution") == 0) {
+				UG_LOG("\t -solution\n");
+				m_UsePhreeqCKeyword_SOLUTION = true;
+			} else
+			if (m_vPhreeqCKeywords[i].compare("exchange") == 0) {
+				UG_LOG("\t -exchange\n");
+				m_UsePhreeqCKeyword_EXCHANGE = true;
+			} else
+			if (m_vPhreeqCKeywords[i].compare("equilibrium_phases") == 0) {
+				UG_LOG("\t -equilibrium_phases\n");
+				m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES = true;
+			} else
+			if (m_vPhreeqCKeywords[i].compare("surface") == 0) {
+				UG_LOG("\t -surface\n");
+				m_UsePhreeqCKeyword_SURFACE = true;
+			} else
+			if (m_vPhreeqCKeywords[i].compare("gas_phase") == 0) {
+				UG_LOG("\t -gas_phase\n");
+				m_UsePhreeqCKeyword_GAS_PHASE = true;
+			} else
+			if (m_vPhreeqCKeywords[i].compare("solid_solution") == 0) {
+				UG_LOG("\t -solid_solution\n");
+				m_UsePhreeqCKeyword_SOLID_SOLUTION = true;
+			}
+		}
+		UG_LOG("\n");
+		
+		// 3. Set names of PhreeqC's reactants that are transported by ug4 ("pollutants"
 		// in reminiscence to the corresponding config file of good ol' RNT). These
 		// names must match the names defined in the SOLUTION blocks of PhreeqC's
 		// input file (this is checked in init_phreeqc()).
@@ -260,9 +308,13 @@ public:
 			}
 			UG_LOG("\n");
 		}
-
 		m_numTransportedComps = m_vUG4TransportedCompNames.size();
 
+		// 4. Set unit (as found in PhreeqC input file and specified in LUA script)
+		UG_LOG("S1TPhreeqC::phreeqc_problem_setup: Unit of transported components: " << cmpunit << "\n");
+		m_CompUnit = cmpunit;
+
+		// 5. Set number of cells in column
 		m_numCells = ncells;
 		UG_LOG("S1TPhreeqC::phreeqc_problem_setup: Construct a column of '" << m_numCells << "' cells.\n");
 
@@ -282,7 +334,7 @@ public:
 	}
 
 // Some helper methods	
-	void gnuplot_outfilename(std::string& nameOut, std::string nameIn, int si, int step)
+	void gnuplot_outfilename(std::string& nameOut, std::string nameIn, number si, int step)
 	{
 		//	copy name
 		nameOut = nameIn;
@@ -480,16 +532,21 @@ public:
 		// http://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/phreeqc3-html/phreeqc3-54.htm,
 		// table 8. 'TOT()' returns moles per kilogram water (mol/kgw, i.e. molality),
 		// whereas 'TOTMOLE()' returns moles.
+		std::string phreeqc_basic_func("TOT"); // TODO: Generalize unit handling!
+		//if ( (m_CompUnit.compare("mol/l") == 0) || (m_CompUnit.compare("mmol/l") == 0)) {
+			phreeqc_basic_func.append("MOLE");
+			//}
+		
 		// 11032016: reversed order here (first pollutants, then additional PhreeqC components)
 		int lineno = 10;
-		ss << lineno << "   w = TOT(\"water\")\n";
+		ss << lineno << "   w = " << "TOT" << "(\"water\")\n";
 		lineno += 10;
 		//ss << lineno << "   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
 		//lineno += 10;
 		
 		// All other elements
 		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
-			ss << lineno << "   PUNCH w*TOT(\"" << m_vUG4TransportedCompNames[cc] << "\")\n";
+			ss << lineno << "   PUNCH " << /*"w*" << */ phreeqc_basic_func << "(\"" << m_vUG4TransportedCompNames[cc] << "\")\n";
 			lineno += 10;
 		}
 		ss << lineno << "   PUNCH CHARGE_BALANCE, TOTMOLE(\"H\"), TOTMOLE(\"O\")\n";
@@ -529,26 +586,32 @@ public:
 			ss << "-file " << filename << "\n";
 			ss << "-append false\n";
 		}
-		//ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11 (diffs max. in 9th decimal place)!
-		ss << "-exchange "             << cell << "\n";
-		//ss << "-equilibrium_phases "   << cell << "\n"; // not yet tested; make it configurable
-		//ss << "-gas_phase "            << cell << "\n"; // not yet tested; make it configurable
-		//ss << "-surface "              << cell << "\n"; // not yet tested; make it configurable
-		//ss << "-solid_solution "       << cell << "\n"; // not yet tested; make it configurable
+		if (m_UsePhreeqCKeyword_SOLUTION)           ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11
+		                                                                                            // (diffs max. in 9th decimal place)!
+		if (m_UsePhreeqCKeyword_EXCHANGE)           ss << "-exchange "             << cell << "\n";
+		if (m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES) ss << "-equilibrium_phases "   << cell << "\n"; // not yet tested
+		if (m_UsePhreeqCKeyword_SURFACE)            ss << "-surface "              << cell << "\n"; // not yet tested
+		if (m_UsePhreeqCKeyword_GAS_PHASE)          ss << "-gas_phase "            << cell << "\n"; // not yet tested
+		if (m_UsePhreeqCKeyword_SOLID_SOLUTION)     ss << "-solid_solution "       << cell << "\n"; // not yet tested
 		ss << "END\n";
 
 		//	append to string
 		stringOut.append(ss.str());
 	}
 
-	// Build COPY blocks
+	// Build COPY blocks - deprecated (method was used for the very first realization of s1t-PhreeqC coupling,
+	// where each physical cell in the column was resembled by one PhreeqC cell)
 	void make_copy_string(std::string& stringOut, size_t cell0, size_t cell1)
 	{
 		stringOut.clear();
 
 		std::stringstream ss;
-		ss << "COPY solution 1 " << cell0 << "-" << cell1 << "\n";
-		ss << "COPY exchange 1 " << cell0 << "-" << cell1 << "\n";
+		if (m_UsePhreeqCKeyword_SOLUTION)           ss << "COPY solution           1 " << cell0 << "-" << cell1 << "\n";
+		if (m_UsePhreeqCKeyword_EXCHANGE)           ss << "COPY exchange           1 " << cell0 << "-" << cell1 << "\n";
+		if (m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES) ss << "COPY equilibrium_phases 1 " << cell0 << "-" << cell1 << "\n";
+		if (m_UsePhreeqCKeyword_SURFACE)            ss << "COPY surface            1 " << cell0 << "-" << cell1 << "\n";
+		if (m_UsePhreeqCKeyword_GAS_PHASE)          ss << "COPY gas_phase          1 " << cell0 << "-" << cell1 << "\n";
+		if (m_UsePhreeqCKeyword_SOLID_SOLUTION)     ss << "COPY solid_solution     1 " << cell0 << "-" << cell1 << "\n";
 		ss << "END\n";
 
 		//	append to string
@@ -843,6 +906,8 @@ public:
 	{
 		UG_LOG("S1TPhreeqC::init_phreeqc - part I: initialization of PhreeqC: ***\n");
 
+		UG_LOG("init_phreeqc: IPhreeqC version: '" << m_IPHreeqc.GetVersionString() << "'\n");
+
 		UG_LOG("Setting up a 1-D column of '" << m_numCells << "' cells (cells 1 - " << m_numCells << ", plus one additional cell 0, for realizing inflow conditions).\n");
 
 		if (m_PhreeqCDatabase == NULL)
@@ -911,7 +976,7 @@ public:
 			{
 				if (it->c_str() == m_vUG4TransportedCompNames[cc]) {
 					found = true;
-					UG_LOG("defined in LUA script - OK!\n");
+					UG_LOG("defined in LUA script (position: " << cc << ") - OK!\n");
 					break;
 				}
 			}
