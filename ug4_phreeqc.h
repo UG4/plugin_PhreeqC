@@ -306,8 +306,7 @@ public:
 	//	Setup PhreeqC problem
 	void phreeqc_problem_setup(const char* fname,
 							   const char* keywords,
-							   const char* cmpnames, const char* cmpunit,
-							   int ncells)
+							   const char* cmpnames, const char* cmpunit)
 	{
 		
 		// 1. Base name of Gnuplot file / DUMP file
