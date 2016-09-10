@@ -95,8 +95,10 @@ If this is figured out an improvement would be to store also exchange quantities
 Outline of this coupling:
 1. PhreeqC is initialized by executing its input file
 2. PhreeqC's "SELECTED_OUTPUT" block is constructed using the names of the components ("pollutants") transported by ug4, as defined in the LUA script.
-3. Before each call of PhreeqC's "RUN_CELLS ..." string a block "SOLUTION_MODIFY" is constructed using ug3-s1t solution values, with which the PhreeqC cell is updated.
-4. After each call of PhreeqC's "RUN_CELLS ..." string the result is copied back to ug4-s1t
+3. Before each call of PhreeqC's "RUN_CELLS ..." string
+3.1 first a cell specific DUMP string is executed to restore the "content" of the corresponding cell, and
+3.2 second a block "SOLUTION_MODIFY" is constructed using the (new) ug4-s1t solution values, with which the PhreeqC cell is updated.
+4. After each call of PhreeqC's "RUN_CELLS ..." string the PhreeqC result is copied back to ug4-s1t
 
 ********************
 Unclear:
@@ -559,13 +561,9 @@ public:
 	// reactant in the RAW format, so that the PreeqC state regarding these
 	// quantities can be transferred between PhreeqC and ug4.
 	//
-	// ASSUMPTION (affirmed so far): Dumping of "SOLUTION" data is not necessary -
-	// its state is transferred via the "selected output" mechanism!
-	//
-	// Improvements:
-	// * Add possibility to dump also other PhreeqC reactants (SURFACE;
-	// EQUILIBRIUM_PHASES etc.), ideally dependent of what is found in
-	// PhreeqC's input file.
+	// REMARK: Adding "-solution" to the DUMP string is apparently not necessary
+	// (but does also not harm) - maybe because the solution state is transferred
+	// via the "selected output" mechanism!
 	void make_dump_string(std::string& stringOut, size_t cell, size_t step, bool toFile)
 	{
 		std::string filename;
@@ -589,6 +587,8 @@ public:
 		if (m_UsePhreeqCKeyword_SOLUTION)           ss << "-solution "             << cell << "\n"; // omitting dumping "SOLUTION" produces nearly identical results for example 11
 		                                                                                            // (diffs max. in 9th decimal place)!
 		if (m_UsePhreeqCKeyword_EXCHANGE)           ss << "-exchange "             << cell << "\n";
+		
+		// Dump also other PhreeqC reactants (EQUILIBRIUM_PHASES, SURFACE etc.), dependent of what is found in PhreeqC's input file:
 		if (m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES) ss << "-equilibrium_phases "   << cell << "\n"; // not yet tested
 		if (m_UsePhreeqCKeyword_SURFACE)            ss << "-surface "              << cell << "\n"; // not yet tested
 		if (m_UsePhreeqCKeyword_GAS_PHASE)          ss << "-gas_phase "            << cell << "\n"; // not yet tested
@@ -691,7 +691,7 @@ public:
 			key = (*keys)[cc];
 			
 			number val = conc_map[key];
-			UG_LOG("\t" << key << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");
+			UG_LOG("\t" << std::setw(6) << key << " :\t" << std::setw(13) << std::scientific << val << "\n"); //(" (via iterating over cmp names)\n");
 
 		}
 	}
@@ -853,7 +853,9 @@ public:
 
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
-		gnuplot_outfilename(filename, m_GnuplotFileBasename, m_evalpoint, step);
+		std::string tmp_str;
+		tmp_str = m_GnuplotFileBasename;
+		gnuplot_outfilename(filename, tmp_str.append(""), m_evalpoint, step);
 
 		//	open file
 		FILE* file;
@@ -904,11 +906,14 @@ public:
 	
 	int init_phreeqc(void)
 	{
+		////////////////////////////////////////////////////////////////////////////
+		// Initialization part I - PhreeqC
+		////////////////////////////////////////////////////////////////////////////
 		UG_LOG("S1TPhreeqC::init_phreeqc - part I: initialization of PhreeqC: ***\n");
 
 		UG_LOG("init_phreeqc: IPhreeqC version: '" << m_IPHreeqc.GetVersionString() << "'\n");
 
-		UG_LOG("Setting up a 1-D column of '" << m_numCells << "' cells (cells 1 - " << m_numCells << ", plus one additional cell 0, for realizing inflow conditions).\n");
+		UG_LOG("init_phreeqc: Setting up a 1-D column of '" << m_numCells << "' cells (cells 1 - " << m_numCells << ", plus one additional cell 0, for realizing inflow conditions).\n");
 
 		if (m_PhreeqCDatabase == NULL)
 			UG_THROW("init_phreeqc: database    not defined - call 'set_phreeqc_database()'   before!\n");
@@ -945,6 +950,13 @@ public:
 			UG_LOG("init_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 			UG_THROW("Error executing 'RunFile(" << m_PhreeqCInputfile << ")'!\n");
 		}
+		if (m_IPHreeqc.GetWarningStringLineCount() > 0) {
+			// We are e.g. interested in getting a warning when PhreeqC noticed that
+			// its input file tries to load a database on its own (because it is
+			// (also) intended for stand-alone usage)
+			UG_LOG("init_phreeqc: PhreeqC warning: " << m_IPHreeqc.GetWarningString() << "\n");
+		}
+		
 		// Extract list of PhreeqC components. Note: The following list does not
 		// (yet) contain those additional PhreeqC comps ("cb", "H", "O"; at least
 		// not for example 11)! 
@@ -970,7 +982,7 @@ public:
 		for(std::list<std::string>::const_iterator it = phreeqc_cmp_list.begin(); it != phreeqc_cmp_list.end(); ++it)
 		{
 			bool found = false;
-			UG_LOG("\t\t" << it->c_str() << ": ");
+			UG_LOG("\t\t" << std::setw(8) << it->c_str() << ": ");
 
 			for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
 			{
@@ -985,7 +997,7 @@ public:
 				UG_THROW("Please add this component or modify PhreeqC input file accordingly, then rerun ugshell!\n");
 			}
 		}
-		UG_LOG("          Conclusion: Definitions of names and the number of transported components as reactants for PhreeqC coincide!\n");
+		UG_LOG("           Conclusion: Definitions of names and the number of transported components as reactants for PhreeqC coincide!\n");
 
 		// 2. Define block 'SELECTED_OUTPUT' and run that string
 		UG_LOG("\n2.\n Define and run 'SELECTED_OUTPUT' string\n");
@@ -1123,7 +1135,7 @@ public:
 	int s1t_advection_step(size_t step)
 	{
 		// Do advection step by simply shifting values from left to right
-		if (m_verbosity > -1) UG_LOG("   s1t_advection_step, step  " << step << " : shift one cell to the right ...");
+		if (m_verbosity > -1) UG_LOG("   s1t_advection_step, step  " << step << " : shift one cell to the right ...\n");
 		for (size_t ci = m_numCells; ci > 1 ; --ci) {
 			if (m_verbosity > 8) UG_LOG("   Copy cell " << ci-1 << " to cell " << ci << "\n");
 			m_vMapOfAllCompValues[ci] = m_vMapOfAllCompValues[ci-1];
@@ -1146,25 +1158,25 @@ public:
 				print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames);
 			}
 
+			// 1. Run dump string for cell 'ci' to restore PhreeqC cell content
+			// (including EXCHANGE etc. entities) of previous step ...
 			// NOTE: If we use only one PhreeqC cell for doing reactions for every
 			// ug4-s1t cells, without running the DUMP string from previous step
 			// exchangers (and for other problems other reactants) are not
 			// correctly considered!!!
-			// Run dump string for cell 'ci' to restore PhreeqC cell content
-			// (including EXCHANGE etc. entities) of previous step ...
 			if (m_IPHreeqc.RunString(m_vUG4CellsDumpString[ci].c_str()) != 0) {
 				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 			}
 
-			// ... and then overwrite SOLUTION entities via SOLUTION_MODIFY:
+			// ... and 2. then overwrite SOLUTION entities via SOLUTION_MODIFY:
 			// copy solution concentrations from ug4/s1t ==> PhreeqC.
 			// First construct block SOLUTION_MODIFY for current cell ...
 			std::string modify_and_run_str;
 			make_solution_modify_string(modify_and_run_str, 1, ci); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
 			                                                // 2nd int: ug4 cell index
 
-			make_run_string(m_RunCellsString,   1); // 1 - we have only one< PhreeqC cell!
+			make_run_string(m_RunCellsString,   1); // 1 - we have only one PhreeqC cell!
 			modify_and_run_str.append(m_RunCellsString);
 
 			if (m_verbosity > 4) {
@@ -1179,7 +1191,7 @@ public:
 				UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ...\")'!\n");
 			}
 		
-			// Transfer result values from PhreeqC back to ==> ug4-s1t by
+			// 3. Transfer result values from PhreeqC back to ==> ug4-s1t by
 			// extracting it from selected output:
 			copy_selected_output_to_ug4s1t(ci);
 			if (m_verbosity > 4) {
@@ -1190,14 +1202,14 @@ public:
 				print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[ci], &m_vAllCompNames);
 			}
 
-			// Finally update DUMP string (i.e. store new PhreeqC cell content
+			// 4. Finally update DUMP string (i.e. store new PhreeqC cell content
 			// into it) for next step:
 			if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
 				UG_LOG("s1t_advection_step: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 				UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 			}
 			m_vUG4CellsDumpString[ci] = m_IPHreeqc.GetDumpString();
-		}
+		} // End of "Do reaction step for each cell"
 
 		// Extract values of eval cell (normally last cell of a column; outflow values - only transported components)
 		// from map m_vMapOfAllCompValues - can be printed by print_outflow():
