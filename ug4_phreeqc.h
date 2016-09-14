@@ -474,7 +474,7 @@ public:
 		std::string phreeqc_basic_func("TOT"); // TODO: Generalize unit handling!
 		//if ( (m_CompUnit.compare("mol/l") == 0) || (m_CompUnit.compare("mmol/l") == 0)) {
 			phreeqc_basic_func.append("MOLE");
-			//}
+		//}
 		
 		// 11032016: reversed order here (first pollutants, then additional PhreeqC components)
 		int lineno = 10;
@@ -931,6 +931,13 @@ public:
 			UG_LOG("           Number of PhreeqC comps = '" << phreeqc_cmp_list.size()); 
 			UG_LOG("' != '" << m_numTransportedComps << "' = number of transported");
 			UG_LOG(" comps as defined in LUA script = !??\n");
+			UG_LOG("           Names of ug4 comps:");
+			for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
+				UG_LOG("\t'" << m_vUG4TransportedCompNames[cc].c_str() << "'");
+			UG_LOG("           Names of PhreeqC comps:");
+			for(std::list<std::string>::const_iterator it = phreeqc_cmp_list.begin(); it != phreeqc_cmp_list.end(); ++it)
+				UG_LOG("\t'" << std::setw(8) << it->c_str() << "'");
+			UG_LOG("\n");
 			UG_THROW("Maybe 'setup_pollutants()' was not (yet) executed with correct arguments!\n");
 		}
 
