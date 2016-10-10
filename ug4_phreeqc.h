@@ -962,6 +962,8 @@ public:
 		}
 		UG_LOG("           Conclusion: Definitions of names and the number of transported components as reactants for PhreeqC coincide!\n");
 
+		/*
+// TEST: Define block 'SELECTED_OUTPUT' already in PhreeqC input file instead of construct it in code and run it separately
 		// 2. Define block 'SELECTED_OUTPUT' and run that string
 		UG_LOG("\n2.\n Define and run 'SELECTED_OUTPUT' string\n");
 		make_selected_output_string(m_SelectedOutputString); // (in advect.py this is done in function initialize())
@@ -971,6 +973,7 @@ public:
 			UG_LOG("init_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 			UG_THROW("Error executing 'RunString(\"SELECTED_OUTPUT ...\")'!\n");
 		}
+		*/
 
 		// 3. Create initial RUN_CELLS string and run it ==> done in init_phreeqc()
 		//    (in advect.py this is done in function initialize())
