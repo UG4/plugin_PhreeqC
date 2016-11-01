@@ -963,7 +963,7 @@ public:
 		UG_LOG("           Conclusion: Definitions of names and the number of transported components as reactants for PhreeqC coincide!\n");
 
 		/*
-// TEST: Define block 'SELECTED_OUTPUT' already in PhreeqC input file instead of construct it in code and run it separately
+// TEST: Define block 'SELECTED_OUTPUT' already in PhreeqC input file instead of construct it in code and run it separately ==> comment the following out
 		// 2. Define block 'SELECTED_OUTPUT' and run that string
 		UG_LOG("\n2.\n Define and run 'SELECTED_OUTPUT' string\n");
 		make_selected_output_string(m_SelectedOutputString); // (in advect.py this is done in function initialize())
@@ -989,7 +989,7 @@ public:
 		// Extract component names, as defined by SELECTED_OUTPUT
 		extract_comp_names_from_selected_output(); // this fills m_vAllCompNames in the proper order of keys in PhreeqC's selected output maps!
 
-		UG_LOG("init_phreeqc: Names of all components: ");
+		UG_LOG("init_phreeqc: Names of all '" << m_vAllCompNames.size() << "' components: ");
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 			UG_LOG("\t" << m_vAllCompNames[cc]);
 		UG_LOG("\t(" << m_vAllCompNames.size() << " comps in total (as defined in cell 0 and 1))\n");
@@ -1112,7 +1112,7 @@ public:
 		bool bUseP1Interpolation = false;
 		bool bAllowManyfoldInterpolation = false; // TODO: Get rid of these boolean variables
 
-		UG_LOG("init_phreeqc: Check for components:");
+		UG_LOG("init_phreeqc: Check ug4 fct ids for '" << m_vAllCompNames.size() << "' components:");
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 		{
 // Copied from Interpolate() - which is intended to handle only one component, while this method should handle all components!
@@ -1217,11 +1217,11 @@ public:
 				// 8. Copy inflow values on subset "Inflow", and initial values to all other vertices/cells
 				// loop over all components (and all dofs - only one dof per component currently supposed)
 				number val;
-				//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
 				{
-					//const char *cmp = m_vAllCompNames[cc].c_str();
-					//fct = spGridFct->fct_id_by_name(cmp);
+					const char *cmp = m_vAllCompNames[cc].c_str();
+					size_t fct = spGridFct->fct_id_by_name(cmp);
 
 					//	get multiindices of element
 					spGridFct->dof_indices(vrt, fct, ind);
@@ -1229,14 +1229,14 @@ public:
 					// 	loop all dofs
 					for (size_t i = 0; i < ind.size(); ++i)
 					{
-						val = (*conc_for_cell_map)[m_vAllCompNames[fct]];
+						val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
 						//	set value ...
 						DoFRef(*spGridFct, ind[i]) = val;
 						// ... and print it to file
 						fprintf(file, "%10g \t", val);
 						// ... and also to shell / log file - TMP
 						if ( (m_verbosity > 9) && (glob_pos[1] == 0.01) ) { // TMP
-							 UG_LOG("\t" << m_vAllCompNames[fct] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
+							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
 						} // TMP
 	
 					}
@@ -1351,11 +1351,11 @@ public:
 					// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 					// TODO: Generalize condition for "middle of outflow subset"
 					if (glob_pos[1] == 0.01) {
-						//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-						for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+						for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+						//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
 						{
-							//const char *cmp = m_vAllCompNames[cc].c_str();
-							//fct = spGridFct->fct_id_by_name(cmp);
+							const char *cmp = m_vAllCompNames[cc].c_str();
+							size_t fct = spGridFct->fct_id_by_name(cmp);
 
 							//	get multiindices of element
 							spGridFct->dof_indices(vrt, fct, ind);
@@ -1364,7 +1364,7 @@ public:
 							for (size_t i = 0; i < ind.size(); ++i)
 							{
 								// copy current concentrations in map for print out
-								(*conc_for_cell_map)[m_vAllCompNames[fct]] = DoFRef(*spGridFct, ind[i]);
+								(*conc_for_cell_map)[m_vAllCompNames[cc]] = DoFRef(*spGridFct, ind[i]);
 							}
 						}
 						if ( m_evalpoint[0] == 0.0) {
@@ -1403,18 +1403,18 @@ public:
 				// 1.2 construct block SOLUTION_MODIFY from current ug4 solution values -
 				// 1st loop over all components (and all dofs - only one dof per component currently supposed)
 				// to collect values in a map ...
-				//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
 				{
-					//const char *cmp = m_vAllCompNames[cc].c_str();
-					//fct = spGridFct->fct_id_by_name(cmp);
+					const char *cmp = m_vAllCompNames[cc].c_str();
+					size_t fct = spGridFct->fct_id_by_name(cmp);
 
 					//	get multiindices of element
 					spGridFct->dof_indices(vrt, fct, ind);
 
 					// 	loop all dofs
 					for (size_t i = 0; i < ind.size(); ++i)
-						(*conc_for_cell_map)[m_vAllCompNames[fct]] = DoFRef(*spGridFct, ind[i]);
+						(*conc_for_cell_map)[m_vAllCompNames[cc]] = DoFRef(*spGridFct, ind[i]);
 				} // 1st loop over all components - END
 		
 				// ... used by make_solution_modify_string() to create the
@@ -1454,25 +1454,25 @@ public:
 				// 3.2 Extract values from PhreeqC's selected output:
 				//     2nd loop over all components
 				number val;
-				//for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
 				{
-					//const char *cmp = m_vAllCompNames[cc].c_str();
-					//fct = spGridFct->fct_id_by_name(cmp);
+					const char *cmp = m_vAllCompNames[cc].c_str();
+					size_t fct = spGridFct->fct_id_by_name(cmp);
 					//	get multiindices of element
 					spGridFct->dof_indices(vrt, fct, ind);
 
 					// 	loop all dofs
 					for (size_t i = 0; i < ind.size(); ++i)
 					{
-						val = (*conc_for_cell_map)[m_vAllCompNames[fct]];
+						val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
 						//	set value ...
 						DoFRef(*spGridFct, ind[i]) = val;
 						// ... and print it to file
 						fprintf(file, "%10g \t", val);
 						// ... and also to shell / log file - TMP
 						if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
-							 UG_LOG("\t" << m_vAllCompNames[fct] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
+							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
 						} // TMP
 					}
 				} // 2nd loop over all components - END
@@ -1588,8 +1588,11 @@ public:
 			Vertex* vrt       = vVertexList[ci];
 			Vertex* vrtMinus1 = vVertexList[ci-1];
 
-			for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+			for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+			//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
 			{
+				const char *cmp = m_vAllCompNames[cc].c_str();
+				size_t fct = spGridFct->fct_id_by_name(cmp);
 				//	get multiindices of element
 				spGridFct->dof_indices(vrt, fct, ind);
 				spGridFct->dof_indices(vrtMinus1, fct, indMinus1);
@@ -1602,14 +1605,17 @@ public:
 
 		// Apply inflow condition on very first (left) vertex in column:
 		UG_LOG("   Apply inflow condition to vertex at x = 0.0\n");
-		for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id (should be ok if order is correct)
+		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+		//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
 		{
+			const char *cmp = m_vAllCompNames[cc].c_str();
+			size_t fct = spGridFct->fct_id_by_name(cmp);
 			//	get multiindices of element
 			spGridFct->dof_indices(vVertexList[0], fct, ind);
 
 			// 	loop all dofs
 			for (size_t i = 0; i < ind.size(); ++i)
-				DoFRef(*spGridFct, ind[i]) = m_mUG4InflowValues[m_vAllCompNames[fct]];
+				DoFRef(*spGridFct, ind[i]) = m_mUG4InflowValues[m_vAllCompNames[cc]];
 		} // loop over all components - END
 		
 		UG_LOG(" done!\n");

@@ -1027,7 +1027,7 @@ public:
 		UG_LOG("           Conclusion: Definitions of names and the number of transported components as reactants for PhreeqC coincide!\n");
 
 		/*
-// TEST: Define block 'SELECTED_OUTPUT' already in PhreeqC input file instead of construct it in code and run it separately
+// TEST: Define block 'SELECTED_OUTPUT' already in PhreeqC input file instead of construct it in code and run it separately ==> comment the following out
 		// 2. Define block 'SELECTED_OUTPUT' and run that string
 		UG_LOG("\n2.\n Define and run 'SELECTED_OUTPUT' string\n");
 		make_selected_output_string(m_SelectedOutputString); // (in advect.py this is done in function initialize())
@@ -1053,7 +1053,7 @@ public:
 		// Extract component names, as defined by SELECTED_OUTPUT
 		extract_comp_names_from_selected_output(); // this fills m_vAllCompNames in the proper order of keys in PhreeqC's selected output maps!
 
-		UG_LOG("init_phreeqc: Names of all components: ");
+		UG_LOG("init_phreeqc: Names of all '" << m_vAllCompNames.size() << "' components: ");
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
 			UG_LOG("\t" << m_vAllCompNames[cc]);
 		UG_LOG("\t(" << m_vAllCompNames.size() << " comps in total (as defined in cell 0 and 1))\n");
