@@ -239,6 +239,7 @@ static void DomainAlgebra(Registry& reg, string grp)
 			.add_method("phreeqc_problem_setup", &T::phreeqc_problem_setup)
 			.add_method("init_phreeqc",          &T::init_phreeqc)
 			.add_method("call_phreeqc",          &T::call_phreeqc)
+			.add_method("call_print",            &T::call_print)
 			.add_method("ug4_advection_step",    &T::ug4_advection_step)
 			.add_method("print_outflow",         &T::print_outflow)
 			.set_construct_as_smart_pointer(true);

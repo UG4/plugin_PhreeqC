@@ -1100,7 +1100,7 @@ public:
 
 		// 4. Extract concentrations of cell 0 and 1
 		UG_LOG("\n4.\n Extract concentrations by first  call of copy_selected_output_to_ug4s1t ('RUN_CELLS; -cells 0-1' already executed)\n");
-		copy_selected_output_to_ug4s1t(0, 1);
+		copy_selected_output_to_ug4s1t(0, 1); // this fills m_vMapOfAllCompValues
 		if (m_verbosity > 2) {
 			UG_LOG("\n4.1 Selected output values as stored in ug4-s1t (map) for cell 0:\n");
 			//UG_LOG("   via print_ug4s1t_components_for_cell(0): (TMP)\n");

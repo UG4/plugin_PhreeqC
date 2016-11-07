@@ -130,7 +130,8 @@ Not necessary here:
 
 3.  Transfer solution data PhreeqC ==> ug4:
 3.1 Execute copy_selected_output_to_ug4()
-3.2 Update dump string (store in attachment)
+3.2 Extract values from PhreeqC's selected output
+3.3 Update dump string (store in attachment)
 
 ********************
 Unclear:
@@ -248,10 +249,6 @@ private:
 /// Create a unique id for your attachment
 	AString m_aDumpStr;
 	Grid::VertexAttachmentAccessor<AString> m_aaDumpStr;
-	// TMP Test:
-	//typedef Attachment<number> ANumber;
-	//ANumber m_aNumber;
-	//Grid::VertexAttachmentAccessor<ANumber> m_aaNumber;
 
 	// Some strings that are executed via IPhreeqC's 'RunString()' method (they
 	// are currently created and cleared immediately after usage - need not
@@ -568,6 +565,10 @@ public:
 		number val_O  = (*conc_for_cell_map)["O"];
 
 		std::stringstream ss;
+		// Increase precision:
+		//int precision = 12; //std::numeric_limits<double>::max_digits10;
+		//std::cout.precision(precision);
+		
 		ss << "SOLUTION_MODIFY " << phrqc_cell   << "\n";
 		ss << "   -cb      "     << val_cb       << "\n"; 
 		ss << "   -total_h "     << val_H        << "\n"; 
@@ -1036,7 +1037,7 @@ public:
 
 		// 4. Extract concentrations of cell 0 and 1
 		UG_LOG("\n4.\n Extract concentrations by first  call of copy_selected_output_to_ug4s1t ('RUN_CELLS; -cells 0-1' already executed)\n");
-		copy_selected_output_to_ug4s1t(0, 1);
+		copy_selected_output_to_ug4s1t(0, 1); // this fills m_vMapOfAllCompValues
 		if (m_verbosity > 2) {
 			UG_LOG("\n4.1 Selected output values as stored in ug4-s1t (map) for cell 0:\n");
 			//UG_LOG("   via print_ug4s1t_components_for_cell(0): (TMP)\n");
@@ -1079,10 +1080,6 @@ public:
 
 		m_grid.attach_to_vertices(m_aDumpStr);
 		m_aaDumpStr.access(m_grid, m_aDumpStr);
-
-		// TMP: Test with attachments of type number
-		//m_grid.attach_to_vertices(m_aNumber);
-		//m_aaNumber.access(m_grid, m_aNumber);
 
 		// get world dimension
 		m_dim = spGridFct->dim;
@@ -1174,8 +1171,10 @@ public:
 		MapOfNumber *conc_for_cell_map;
 		
 		// loop subsets, for each subset loop vertices, for each vertex loop dofs
-		UG_LOG("\n8.\n Set initial values (by copying initial values to all other cells):\n");
-		UG_LOG(" init_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
+		std::vector<size_t> numVerticesPerSubset(m_ssGrp.size());
+
+		UG_LOG("\n8.\n Set initial and inflow values (by copying inflow values on subset 'Inflow', and initial values to the vertices of all other subsets):\n");
+		UG_LOG(" init_phreeqc: Write current solution data to file '" << filename.c_str() << "' ...");
 		for (size_t i = 0; i < m_ssGrp.size(); ++i)
 		{
 			//	get subset index
@@ -1186,14 +1185,14 @@ public:
 			UG_LOG(" Subset '" << m_ssGrp.name(si) << "' (index: " << si << ") -");
 			fprintf(file, "# Subset %s (index %4d):\n", m_ssGrp.name(si), si);
 		
-			// Choose map for setting inflow and initial values
-			if (m_ssGrp.name(si) == "Inflow") {
+			// Choose the map for setting inflow and initial values resp.
+			if (strcmp(m_ssGrp.name(si), "Inflow") == 0) {
 				conc_for_cell_map = &m_mUG4InflowValues;
-				UG_LOG("\nTMP. Values at inflow boundary - TMP\n");
+				UG_LOG("\nTMP. Set inflow values at inflow boundary (subset " << si << ") - TMP\n");
 				print_ug4_components_in_map_for_keys(*conc_for_cell_map, &m_vAllCompNames);
 			} else {
 				conc_for_cell_map = &m_mUG4InitialValues;
-				UG_LOG("\nTMP. Initial values at other boundaries - TMP\n");
+				UG_LOG("\nTMP. Set initial values at other subsets (subset " << si << ") - TMP\n");
 				print_ug4_components_in_map_for_keys(*conc_for_cell_map, &m_vAllCompNames);
 			}
 			
@@ -1209,9 +1208,10 @@ public:
 				position_type glob_pos = aaPos[vrt];
 				for (int ii = 0; ii < m_dim; ++ii)
 					fprintf(file, "%9g \t", glob_pos[ii]);
+				numVerticesPerSubset[si]++;
 
 				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
-					UG_LOG("\n Copy initial values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - TMP\n");
+					UG_LOG("\n Copy appropriate values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - TMP (only along center line of the domain)\n");
 				} // TMP
 				
 				// 8. Copy inflow values on subset "Inflow", and initial values to all other vertices/cells
@@ -1229,12 +1229,13 @@ public:
 					// 	loop all dofs
 					for (size_t i = 0; i < ind.size(); ++i)
 					{
+						//	extract value from map ...
 						val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
-						//	set value ...
+						// ... and assign it to the ug4 dof ...
 						DoFRef(*spGridFct, ind[i]) = val;
-						// ... and print it to file
+						// ... then print it into file
 						fprintf(file, "%10g \t", val);
-						// ... and also to shell / log file - TMP
+						// ... and also to the shell / log file - TMP
 						if ( (m_verbosity > 9) && (glob_pos[1] == 0.01) ) { // TMP
 							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
 						} // TMP
@@ -1252,11 +1253,6 @@ public:
 				}
 				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
 
-				// TMP Test - write and read access to attachments
-				//m_aaNumber[vrt] = glob_pos[0] * glob_pos[0] + glob_pos[1] * glob_pos[1];
-				//fprintf(file, "%g \t", m_aaNumber[vrt]);
-				// TMP Test - END!
-				
 				// Extract values of last "cell" (outflow values - only transported components)
 				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 				// TODO: Generalize condition for "middle of outflow subset"
@@ -1269,8 +1265,15 @@ public:
 			} // end loop over vertices
 		} // end loop over subsets
 
-		UG_LOG("Initialization done!\n");
+		// Check: Number of vertices per subset processed:
+		if (m_verbosity > -1) {
+			UG_LOG("init_phreeqc: Number of vertices per subset processed:\n");
+			for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
+				UG_LOG("\t Subset" << std::setw(12) << m_ssGrp.name(m_ssGrp[ss]) << "' (index: " << m_ssGrp[ss] << "): " << std::setw(6) << numVerticesPerSubset[m_ssGrp[ss]] << "\n");
+		}
+
 		fclose(file);
+		UG_LOG("Initialization done!\n");
 
 	} // End of init_phreeqc (former: init_phreeqc_ug4())
 
@@ -1325,11 +1328,13 @@ public:
 		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
 		
 		// loop subsets, for each subset loop vertices, for each vertex loop dofs
-		UG_LOG(" call_phreeqc: Write PhreeqC data to file '" << filename.c_str() << "' ...");
-		for (size_t i = 0; i < m_ssGrp.size(); ++i)
+		std::vector<size_t> numVerticesPerSubset(m_ssGrp.size());
+		 
+		UG_LOG(" call_phreeqc: Write current solution data to file '" << filename.c_str() << "' ...");
+		for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
 		{
 			//	get subset index
-			const int si = m_ssGrp[i];
+			const int si = m_ssGrp[ss];
 			//	skip if function is not defined in subset
 //			if(!spGridFct->is_def_in_subset(fct, si)) continue;
 
@@ -1339,7 +1344,10 @@ public:
 			iterEnd = spGridFct->template end<Vertex>(si);
 			iter = spGridFct->template begin<Vertex>(si);
 
-			// TODO: no reactions at inflow boundaries - correct?
+			// Unclear: Is it correct to compute reactions at inflow boundaries? I guess it does not harm but its unnecessary.
+
+/*
+			// TMP: The following is only for being able to set eval point also on Inflow boundary and print out component values on it!!!
 			if (strcmp(m_ssGrp.name(si), "Inflow") == 0) {
 				for (; iter != iterEnd; ++iter)
 				{
@@ -1367,17 +1375,20 @@ public:
 								(*conc_for_cell_map)[m_vAllCompNames[cc]] = DoFRef(*spGridFct, ind[i]);
 							}
 						}
-						if ( m_evalpoint[0] == 0.0) {
+						if (glob_pos[0] == 0.0) {
 							UG_LOG("call_phreeqc: extract values for vertex at eval point [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
 							extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, step); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
 						}
 					}
 					continue; //MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[0];
 				} // loop over vertices in subset - END
-			} //else {
+			} //else { // if (strcmp(m_ssGrp.name(si), "Inflow") == 0) - END
 			//MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
 			//}
-				 
+			iterEnd = spGridFct->template end<Vertex>(si);
+			iter = spGridFct->template begin<Vertex>(si);
+*/				 
+
 			for (; iter != iterEnd; ++iter)
 			{
 				//	get element (vertex)
@@ -1387,7 +1398,8 @@ public:
 				position_type glob_pos = aaPos[vrt];
 				for (int ii = 0; ii < m_dim; ++ii)
 					fprintf(file, "%9g \t", glob_pos[ii]);
-			
+				numVerticesPerSubset[si]++;
+				
 				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
 					UG_LOG("\n Do reactions for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") - TMP\n");
 				}
@@ -1445,7 +1457,7 @@ public:
 		
 				// 3. Transfer result values from PhreeqC back to ==> ug4:
 				// 3.1 Execute copy_selected_output_to_ug4()
-				copy_selected_output_to_ug4s1t(1);
+				copy_selected_output_to_ug4s1t(1); // this fills m_vMapOfAllCompValues
 				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
 					UG_LOG("  call_phreeqc: conc after  reaction, step " << step << " \n");
 					//print_ug4s1t_components_for_cell(1);
@@ -1487,11 +1499,6 @@ public:
 				}
 				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
 		
-				// TMP Test - write and read access to attachments
-				//m_aaNumber[vrt] = m_aaNumber[vrt]*2.0;
-				//fprintf(file, "%g \t", m_aaNumber[vrt]);
-				// TMP Test - END!
-
 				// Extract values of last "cell" (outflow values - only transported components)
 				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 				// TODO: Generalize condition for "middle of outflow subset"
@@ -1504,11 +1511,219 @@ public:
 			} // loop over vertices in subset - END
 		} // loop over subsets - END
 
-		UG_LOG(" done!\n");
+		// Check: Number of vertices per subset processed:
+		if (m_verbosity > 3) {
+			UG_LOG("call_phreeqc: Number of vertices per subset processed:\n");
+			for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
+				UG_LOG("\t Subset" << std::setw(12) << m_ssGrp.name(m_ssGrp[ss]) << "' (index: " << m_ssGrp[ss] << "): " << std::setw(6) << numVerticesPerSubset[m_ssGrp[ss]] << "\n");
+		}
+
 		fclose(file);
+		UG_LOG(" done!\n");
 
 	} // End of call_phreeqc()
 
+	//	Postprocess method to be called instead of call_phreeqc (used as postprocess routine)
+	void call_print(TGridFunction* spGridFct,
+						  const char* subsets,
+						  size_t step,
+						  number time)
+	{
+
+		if (m_verbosity > 4) {
+			UG_LOG("call_print: do reactions after time step " << step << " \n");
+		}
+
+		// Create output filename - for output in "Gnuplot" format
+		std::string filename;
+		gnuplot_outfilename(filename, m_GnuplotFileBasename, 0, step);
+
+		//	open file
+		FILE* file;
+		file = fopen(filename.c_str(), "w");
+		if (file == NULL)
+			UG_THROW("# call_print: Cannot print to file.");
+
+		// 	Write to file
+		fprintf(file, "# call_print:\n");
+		fprintf(file, "# timestep: %4lu, time = %g \n", step, time);
+		fprintf(file, "# Format:\n");
+		fprintf(file, "#  'x' \t\t    'y' \t  ");
+		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+		{
+			fprintf(file, "  '%s'\t\t", m_vAllCompNames[cc].c_str());
+		}
+		fprintf(file, "\n");
+
+		//size_t fct;
+
+//	domain type and position_type
+		typedef typename TGridFunction::domain_type domain_type;
+		typedef typename domain_type::position_type position_type;
+
+// get position accessor
+		const typename domain_type::position_accessor_type& aaPos
+			= spGridFct->domain()->position_accessor();
+
+		std::vector<DoFIndex> ind;
+		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
+
+		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
+		
+		// loop subsets, for each subset loop vertices, for each vertex loop dofs
+		std::vector<size_t> numVerticesPerSubset(m_ssGrp.size());
+		 
+		UG_LOG(" call_print: Write current solution data to file '" << filename.c_str() << "' ...");
+		for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
+		{
+			//	get subset index
+			const int si = m_ssGrp[ss];
+			//	skip if function is not defined in subset
+//			if(!spGridFct->is_def_in_subset(fct, si)) continue;
+
+			fprintf(file, "# Subset %s (index: %4d):\n", m_ssGrp.name(si), si);
+
+			// 	iterate over all elements (which are actually vertices here ...)
+			iterEnd = spGridFct->template end<Vertex>(si);
+			iter = spGridFct->template begin<Vertex>(si);
+
+			// Unclear: Is it correct to compute reactions at inflow boundaries? I guess it does not harm but its unnecessary.
+
+			for (; iter != iterEnd; ++iter)
+			{
+				//	get element (vertex)
+				Vertex* vrt = *iter;
+
+				//	print global position
+				position_type glob_pos = aaPos[vrt];
+				for (int ii = 0; ii < m_dim; ++ii)
+					fprintf(file, "%9g \t", glob_pos[ii]);
+				numVerticesPerSubset[si]++;
+				
+				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+					UG_LOG("\n Print current solution: Process vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") - TMP\n");
+				}
+/*				
+				// 1.   Transfer solution data ug4 ==> PhreeqC:
+				// 1.1 get and execute dump string of vertex (stored as attachment)
+				if (m_IPHreeqc.RunString(m_aaDumpStr[vrt].c_str()) != 0) {
+					UG_LOG("call_print: PhreeqC error '" << m_IPHreeqc.GetErrorString());
+					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
+					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+				}
+*/
+				// 1.2 construct block SOLUTION_MODIFY from current ug4 solution values -
+				// 1st loop over all components (and all dofs - only one dof per component currently supposed)
+				// to collect values in a map ...
+				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
+				{
+					const char *cmp = m_vAllCompNames[cc].c_str();
+					size_t fct = spGridFct->fct_id_by_name(cmp);
+
+					//	get multiindices of element
+					spGridFct->dof_indices(vrt, fct, ind);
+
+					// 	loop all dofs
+					for (size_t i = 0; i < ind.size(); ++i)
+						(*conc_for_cell_map)[m_vAllCompNames[cc]] = DoFRef(*spGridFct, ind[i]);
+				} // 1st loop over all components - END
+/* Don't call PhreeqC ==> comment everything out
+				// ... used by make_solution_modify_string() to create the
+				// SOLUTION_MODIFY string for current vertex/cell ...
+				std::string modify_and_run_str;
+				make_solution_modify_string(modify_and_run_str, 1, 1); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
+			                                                           // 2nd int: ug4 cell index
+				// ... and run string
+				make_run_string(m_RunCellsString,   1); // 1 - we have only one PhreeqC cell!
+				modify_and_run_str.append(m_RunCellsString);
+
+				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+					UG_LOG("\nmodify_and_run_str:\n");
+					UG_LOG("<quote>\n");
+					UG_LOG("\n"); // (additional new line for easier comparison)
+					UG_LOG(modify_and_run_str << "\n");
+					UG_LOG("</quote>\n");
+				}
+
+				// 2.  do reactions by executing SOLUTION_MODIFY and run string
+				//     to set SOLUTION of our "working" cell (running SOLUTION_MODIFY
+				//     actually belongs to the transfer ug4 ==> PhreeqC)
+				if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
+					UG_LOG("call_print: PhreeqC error '" << m_IPHreeqc.GetErrorString());
+					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
+					UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ... RUN_CELLS; -cells 1\")'!\n");
+				}
+		
+				// 3. Transfer result values from PhreeqC back to ==> ug4:
+				// 3.1 Execute copy_selected_output_to_ug4()
+				copy_selected_output_to_ug4s1t(1); // this fills m_vMapOfAllCompValues
+				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+					UG_LOG("  call_print: conc after  reaction, step " << step << " \n");
+					//print_ug4s1t_components_for_cell(1);
+					//print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[1], &m_vAllCompNames); // commented out here because print out is now done directly after setting ug4 vals
+				}
+				// 3.2 Extract values from PhreeqC's selected output:
+				//     2nd loop over all components
+				number val;
+				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
+				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
+				{
+					const char *cmp = m_vAllCompNames[cc].c_str();
+					size_t fct = spGridFct->fct_id_by_name(cmp);
+					//	get multiindices of element
+					spGridFct->dof_indices(vrt, fct, ind);
+
+					// 	loop all dofs
+					for (size_t i = 0; i < ind.size(); ++i)
+					{
+						val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
+						//	set value ...
+						DoFRef(*spGridFct, ind[i]) = val;
+						// ... and print it to file
+						fprintf(file, "%10g \t", val);
+						// ... and also to shell / log file - TMP
+						if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
+							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
+						} // TMP
+					}
+				} // 2nd loop over all components - END
+				fprintf(file, "\n");
+
+				// 3.3 Update dump string (and store it back into attachment),
+				//      i.e. store new PhreeqC cell content into it, for next time step:
+				if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
+					UG_LOG("call_print: PhreeqC error '" << m_IPHreeqc.GetErrorString());
+					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
+					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
+				}
+				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
+		
+*/		
+				// Extract values of last "cell" (outflow values - only transported components)
+				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
+				// TODO: Generalize condition for "middle of outflow subset"
+				//if ( (strcmp(m_ssGrp.name(si), "Outflow") == 0) && (glob_pos[1] == 0.01) )
+				if ( (glob_pos[0] == m_evalpoint[0]) && (glob_pos[1] == m_evalpoint[1]) ) {
+					UG_LOG("call_print: extract values for vertex at eval point [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
+					extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, step); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
+				}
+
+			} // loop over vertices in subset - END
+		} // loop over subsets - END
+
+		// Check: Number of vertices per subset processed:
+		if (m_verbosity > 3) {
+			UG_LOG("call_print: Number of vertices per subset processed:\n");
+			for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
+				UG_LOG("\t Subset" << std::setw(12) << m_ssGrp.name(m_ssGrp[ss]) << "' (index: " << m_ssGrp[ss] << "): " << std::setw(6) << numVerticesPerSubset[m_ssGrp[ss]] << "\n");
+		}
+
+		fclose(file);
+		UG_LOG(" done!\n");
+
+	} // End of call_print()
+	
 	////////////////////////////////////////////////////////////////////////////
 	// A simple advection algorithm - advect by shifting content of each cell
 	// one cell to the right
@@ -1546,10 +1761,10 @@ public:
 			vector2 coord(ci*0.002, 0.01);
 			
 		// loop subsets, for each subset loop vertices
-		for (size_t i = 0; i < m_ssGrp.size(); ++i)
+		for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
 		{
 			//	get subset index
-			const int si = m_ssGrp[i];
+			const int si = m_ssGrp[ss];
 
 			// 	iterate over all elements (which are actually vertices here ...)
 			iterEnd = spGridFct->template end<Vertex>(si);
