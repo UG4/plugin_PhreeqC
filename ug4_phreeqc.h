@@ -1218,7 +1218,6 @@ public:
 				// loop over all components (and all dofs - only one dof per component currently supposed)
 				number val;
 				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
 				{
 					const char *cmp = m_vAllCompNames[cc].c_str();
 					size_t fct = spGridFct->fct_id_by_name(cmp);
@@ -1346,49 +1345,6 @@ public:
 
 			// Unclear: Is it correct to compute reactions at inflow boundaries? I guess it does not harm but its unnecessary.
 
-/*
-			// TMP: The following is only for being able to set eval point also on Inflow boundary and print out component values on it!!!
-			if (strcmp(m_ssGrp.name(si), "Inflow") == 0) {
-				for (; iter != iterEnd; ++iter)
-				{
-					//	get element (vertex)
-					Vertex* vrt = *iter;
-					position_type glob_pos = aaPos[vrt];
-
-					// Extract values of last "cell" (outflow values - only transported components)
-					// from map m_vMapOfAllCompValues - can be printed by print_outflow():
-					// TODO: Generalize condition for "middle of outflow subset"
-					if (glob_pos[1] == 0.01) {
-						for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-						//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
-						{
-							const char *cmp = m_vAllCompNames[cc].c_str();
-							size_t fct = spGridFct->fct_id_by_name(cmp);
-
-							//	get multiindices of element
-							spGridFct->dof_indices(vrt, fct, ind);
-
-							// 	loop all dofs
-							for (size_t i = 0; i < ind.size(); ++i)
-							{
-								// copy current concentrations in map for print out
-								(*conc_for_cell_map)[m_vAllCompNames[cc]] = DoFRef(*spGridFct, ind[i]);
-							}
-						}
-						if (glob_pos[0] == 0.0) {
-							UG_LOG("call_phreeqc: extract values for vertex at eval point [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - (TMP):\n");
-							extract_outflow_values_of_cell(*conc_for_cell_map, m_vUG4OutflowCompNames, step); // 1 = cell number; 0 = step 0 - initial condition - TMP: Doubling of output
-						}
-					}
-					continue; //MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[0];
-				} // loop over vertices in subset - END
-			} //else { // if (strcmp(m_ssGrp.name(si), "Inflow") == 0) - END
-			//MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
-			//}
-			iterEnd = spGridFct->template end<Vertex>(si);
-			iter = spGridFct->template begin<Vertex>(si);
-*/				 
-
 			for (; iter != iterEnd; ++iter)
 			{
 				//	get element (vertex)
@@ -1416,7 +1372,6 @@ public:
 				// 1st loop over all components (and all dofs - only one dof per component currently supposed)
 				// to collect values in a map ...
 				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
 				{
 					const char *cmp = m_vAllCompNames[cc].c_str();
 					size_t fct = spGridFct->fct_id_by_name(cmp);
@@ -1467,7 +1422,6 @@ public:
 				//     2nd loop over all components
 				number val;
 				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
 				{
 					const char *cmp = m_vAllCompNames[cc].c_str();
 					size_t fct = spGridFct->fct_id_by_name(cmp);
@@ -1523,7 +1477,7 @@ public:
 
 	} // End of call_phreeqc()
 
-	//	Postprocess method to be called instead of call_phreeqc (used as postprocess routine)
+	//	TMP: Postprocess method to be called instead of call_phreeqc() - its just a simplified copy of call_phreeqc()
 	void call_print(TGridFunction* spGridFct,
 						  const char* subsets,
 						  size_t step,
@@ -1616,7 +1570,6 @@ public:
 				// 1st loop over all components (and all dofs - only one dof per component currently supposed)
 				// to collect values in a map ...
 				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct!
 				{
 					const char *cmp = m_vAllCompNames[cc].c_str();
 					size_t fct = spGridFct->fct_id_by_name(cmp);
@@ -1667,7 +1620,6 @@ public:
 				//     2nd loop over all components
 				number val;
 				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
 				{
 					const char *cmp = m_vAllCompNames[cc].c_str();
 					size_t fct = spGridFct->fct_id_by_name(cmp);
@@ -1726,7 +1678,7 @@ public:
 	
 	////////////////////////////////////////////////////////////////////////////
 	// A simple advection algorithm - advect by shifting content of each cell
-	// one cell to the right
+	// one cell to the right - only along the center line of the column!
 	////////////////////////////////////////////////////////////////////////////
 	int ug4_advection_step(TGridFunction* spGridFct,
 						  const char* subsets,
@@ -1804,7 +1756,6 @@ public:
 			Vertex* vrtMinus1 = vVertexList[ci-1];
 
 			for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-			//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
 			{
 				const char *cmp = m_vAllCompNames[cc].c_str();
 				size_t fct = spGridFct->fct_id_by_name(cmp);
@@ -1821,7 +1772,6 @@ public:
 		// Apply inflow condition on very first (left) vertex in column:
 		UG_LOG("   Apply inflow condition to vertex at x = 0.0\n");
 		for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-		//for (size_t fct = 0; fct < m_vAllCompNames.size(); fct++) // direct access via fct id - probably only correct if no other components (like c and p for dd flow) are involved; and if order is correct
 		{
 			const char *cmp = m_vAllCompNames[cc].c_str();
 			size_t fct = spGridFct->fct_id_by_name(cmp);
