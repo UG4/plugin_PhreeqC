@@ -38,7 +38,7 @@
  *      Purpose: Realize the "ug4-phreeqc" coupling
  *               Derived from s1t_phreeqc.h. It resembles the way PhreeqC was coupled to r3t:
  *                  1. The PhreeqC module consists of only one cell; that
- *                  2. is processed in s1t_advection_step ever and ever again
+ *                  2. is processed in s1t_advection_step over and over again
  *               ==> only one SOLUTION_MODIFY block for the current cell is
  *               prepared and executed; all other PhreeqC reactants that are not
  *               transported (EXCHANGE etc.) are handled via a DUMP string per cell
@@ -92,12 +92,13 @@ if only one PhreeqC cell a "DUMP string" per cell was introduced which might be 
 If this is figured out an improvement would be to store also exchange quantities as (node) values in ug4-s1t, and to prepare and execute also EXCHANGE_MODIFY blocks etc.
 
 Outline of this coupling:
-1. PhreeqC is initialized by executing its input file
+1. PhreeqC is initialized by executing its input file; a DUMP string is created and stored for every cell/node of the problem (e.g. the cells of a column in a 1D model)
 2. PhreeqC's "SELECTED_OUTPUT" block is constructed using the names of the components ("pollutants") transported by ug4, as defined in the LUA script.
 3. Before each call of PhreeqC's "RUN_CELLS ..." string
 3.1 first a cell specific DUMP string is executed to restore the "content" of the corresponding cell, and
 3.2 second a block "SOLUTION_MODIFY" is constructed using the (new) ug4-s1t solution values, with which the PhreeqC cell is updated.
-4. After each call of PhreeqC's "RUN_CELLS ..." string the PhreeqC result is copied back to ug4
+4. After each call of PhreeqC's "RUN_CELLS ..." string the PhreeqC result is copied back to ug4,
+and finally the DUMP string of the cell is updated.
 
 ********************
 Final step:
@@ -121,12 +122,12 @@ Not necessary here:
 9. Create DUMP string and execute it, store DUMP string for each cell in the column
 
 
-(B) In call_phreeqc(): - wie schon in call_phreeqc_per_cell() skizziert
+(B) In call_phreeqc() - as already sketched in call_phreeqc_per_cell():
 1.  Transfer solution data ug4 ==> PhreeqC:
 1.1 run string DUMP_STRING (stored as attachment)
 1.2 create SOLUTION_MODIFY, create run string
 
-2.  execute SOLUTION_MODIFY and run string (run SOLUTION_MODIFY gehört genaugenommen noch zum Transfer ug4 ==> PhreeqC)
+2.  execute SOLUTION_MODIFY and run string (run SOLUTION_MODIFY is strictly spoken part of the transfer ug4 ==> PhreeqC)
 
 3.  Transfer solution data PhreeqC ==> ug4:
 3.1 Execute copy_selected_output_to_ug4()
@@ -201,6 +202,9 @@ private:
 	const char* m_PhreeqCInputfile;
 	const char* m_PhreeqCOutputfile;
 	const char* m_GnuplotFileBasename;
+
+	bool m_printToPhreeqCOutputfile             = false;
+	//bool m_printToPhreeqCSelectedOutputfile     = false;
 
 	std::string m_CompUnit;
 
@@ -302,6 +306,12 @@ public:
 		m_PhreeqCOutputfile = file;
 	}
 
+	//	Enable/disable writing to PhreeqCs output file
+	void set_phreeqc_outputfile_on(bool print2outputfile) {
+		UG_LOG("S1TPhreeqC::set_phreeqc_outputfile_on: Printing to PhreeqC output file " << (print2outputfile ? "enabled (slowdowns to be expected)" : "disabled") << "!\n");
+		m_printToPhreeqCOutputfile = print2outputfile;
+	}
+	
 	//	Setup PhreeqC problem
 	void phreeqc_problem_setup(const char* fname,
 							   const char* keywords,
@@ -447,6 +457,26 @@ public:
 	}
 
 	// Build SELECTED_OUTPUT data block
+	void make_selected_output_string_test(std::string& stringOut)
+	{
+		stringOut.clear();
+
+		std::stringstream ss;
+		ss << "SELECTED_OUTPUT\n";
+		ss << "    -reset false\n"; 
+		ss << "    -charge_balance\n";
+		ss << "    -totals    ";
+		for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++) {
+			ss << m_vUG4TransportedCompNames[cc] << "\t";
+		}
+		ss << "H\tO";
+		ss << "\n";
+		//ss << "END\n";
+		
+		//	append to string
+		stringOut.append(ss.str());
+	}
+
 	void make_selected_output_string(std::string& stringOut)
 	{
 		stringOut.clear();
@@ -565,10 +595,12 @@ public:
 		number val_O  = (*conc_for_cell_map)["O"];
 
 		std::stringstream ss;
-		// Increase precision:
-		//int precision = 12; //std::numeric_limits<double>::max_digits10;
-		//std::cout.precision(precision);
 		
+		// Increase precision to match precision of SOLUTION_RAW blocks written by IPhreeqC:
+		//int old_precision = std::cout.precision();
+		int new_precision = std::numeric_limits<double>::digits10-1; // should be something like 15-1 (i.e. DBL_DIG-1; cf. precision set in IPhreeqC's Solution.cxx)
+		ss.precision(new_precision);
+
 		ss << "SOLUTION_MODIFY " << phrqc_cell   << "\n";
 		ss << "   -cb      "     << val_cb       << "\n"; 
 		ss << "   -total_h "     << val_H        << "\n"; 
@@ -793,7 +825,6 @@ public:
 		std::string filename;
 		std::string tmp_str;
 		tmp_str = m_GnuplotFileBasename;
-			
 		gnuplot_outfilename(filename, tmp_str.append("_bt"), m_evalpoint[0], step);
 
 		//	open file
@@ -878,16 +909,31 @@ public:
 		if (m_PhreeqCInputfile == NULL)
 			UG_THROW("init_phreeqc: input file  not defined - call 'set_phreeqc_inputfile()'  before!\n");
 
-		if (m_PhreeqCOutputfile == NULL)
-			UG_THROW("init_phreeqc: output file not defined - call 'set_phreeqc_outputfile()' before!\n");
-
+		// Enable printing to the PhreeqC "main" output file and set its name (or
+		// leave its default name 'phreeqc.id.out' (id = 0 with only one instance
+		// of IPhreeqC; enabling printing can significantly slow down execution
+		if (m_printToPhreeqCOutputfile == true) {
+			m_IPHreeqc.SetOutputFileOn(true);
+			//if (m_verbosity > 8)
+			UG_LOG("init_phreeqc: m_IPHreeqc.GetOutputFileOn() = " << (m_IPHreeqc.GetOutputFileOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
+			if (m_PhreeqCOutputfile == NULL) {
+				UG_LOG("init_phreeqc: output file not defined (by calling 'set_phreeqc_outputfile()') - take default file name phreeqc.id.out (id = 0 with only one instance of IPhreeqC)!\n");
+			} else {
+				m_IPHreeqc.SetOutputFileName(m_PhreeqCOutputfile);
+			}
+		}
+		// Note: We do not enable printing to the PhreeqC selected output file
+		// (by executing m_IPHreeqc.SetSelectedOutputFileOn(true);) - I doubt
+		// its of use / it might even interfere with the SELECTED_OUTPUT
+		// mechanism used for the coupling
+		
 		// load PhreeqC database
 		if (m_IPHreeqc.LoadDatabase(m_PhreeqCDatabase) != 0) {
 			UG_LOG("init_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 			UG_THROW("Unable to load database '" << m_PhreeqCDatabase << "'!\n");
 		}
 
-		 // Enable DUMP mechanism (dumping of PhreeqC cell content into string)
+		// Enable DUMP mechanism (dumping of PhreeqC cell content into string)
 		m_IPHreeqc.SetDumpStringOn(true);
 		if (m_verbosity > 8)
 			UG_LOG("init_phreeqc: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
@@ -935,9 +981,9 @@ public:
 			UG_LOG("           Names of ug4 comps:");
 			for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
 				UG_LOG("\t'" << m_vUG4TransportedCompNames[cc].c_str() << "'");
-			UG_LOG("           Names of PhreeqC comps:");
+			UG_LOG("\n           Names of PhreeqC comps:");
 			for(std::list<std::string>::const_iterator it = phreeqc_cmp_list.begin(); it != phreeqc_cmp_list.end(); ++it)
-				UG_LOG("\t'" << std::setw(8) << it->c_str() << "'");
+				UG_LOG("\t'" << /*std::setw(8) << */ it->c_str() << "'");
 			UG_LOG("\n");
 			UG_THROW("Maybe 'setup_pollutants()' was not (yet) executed with correct arguments!\n");
 		}
@@ -1018,6 +1064,7 @@ public:
 
 		// Create elements of a map for storing outflow values for each step:
 		m_vUG4OutflowCompNames = &m_vUG4TransportedCompNames;
+		//m_vUG4OutflowCompNames = &m_vAllCompNames; // get output for all components (24012017); Note: Adapt gnuplot files to the changed output format!
 		for (size_t cc = 0; cc < m_vUG4OutflowCompNames->size(); cc++)
 		{
 			key = (*m_vUG4OutflowCompNames)[cc];
@@ -1186,7 +1233,7 @@ public:
 			fprintf(file, "# Subset %s (index %4d):\n", m_ssGrp.name(si), si);
 		
 			// Choose the map for setting inflow and initial values resp.
-			if (strcmp(m_ssGrp.name(si), "Inflow") == 0) {
+			if (strncmp(m_ssGrp.name(si), "Inflowxx", 6) == 0) {
 				conc_for_cell_map = &m_mUG4InflowValues;
 				UG_LOG("\nTMP. Set inflow values at inflow boundary (subset " << si << ") - TMP\n");
 				print_ug4_components_in_map_for_keys(*conc_for_cell_map, &m_vAllCompNames);
@@ -1210,7 +1257,7 @@ public:
 					fprintf(file, "%9g \t", glob_pos[ii]);
 				numVerticesPerSubset[si]++;
 
-				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
+				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) /* && (glob_pos[0] == -6.0)*/ ) { // TMP
 					UG_LOG("\n Copy appropriate values for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - TMP (only along center line of the domain)\n");
 				} // TMP
 				
@@ -1356,8 +1403,10 @@ public:
 					fprintf(file, "%9g \t", glob_pos[ii]);
 				numVerticesPerSubset[si]++;
 				
-				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) && (glob_pos[0] == -6.0) ) { // TMP
 					UG_LOG("\n Do reactions for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") - TMP\n");
+					UG_LOG("1.1 get and execute dump string 'm_aaDumpStr[vrt].c_str()' of vertex (stored as attachment):\n");
+					UG_LOG(m_aaDumpStr[vrt].c_str() << "\n");
 				}
 				
 				// 1.   Transfer solution data ug4 ==> PhreeqC:
@@ -1393,8 +1442,8 @@ public:
 				make_run_string(m_RunCellsString,   1); // 1 - we have only one PhreeqC cell!
 				modify_and_run_str.append(m_RunCellsString);
 
-				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
-					UG_LOG("\nmodify_and_run_str:\n");
+				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) && (glob_pos[0] == -6.0) ) { // TMP
+					UG_LOG("\n1.2 modify_and_run_str:\n");
 					UG_LOG("<quote>\n");
 					UG_LOG("\n"); // (additional new line for easier comparison)
 					UG_LOG(modify_and_run_str << "\n");
@@ -1413,7 +1462,7 @@ public:
 				// 3. Transfer result values from PhreeqC back to ==> ug4:
 				// 3.1 Execute copy_selected_output_to_ug4()
 				copy_selected_output_to_ug4s1t(1); // this fills m_vMapOfAllCompValues
-				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) && (glob_pos[0] == -6.0) ) { // TMP
 					UG_LOG("  call_phreeqc: conc after  reaction, step " << step << " \n");
 					//print_ug4s1t_components_for_cell(1);
 					//print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[1], &m_vAllCompNames); // commented out here because print out is now done directly after setting ug4 vals
@@ -1437,7 +1486,7 @@ public:
 						// ... and print it to file
 						fprintf(file, "%10g \t", val);
 						// ... and also to shell / log file - TMP
-						if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
+						if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) && (glob_pos[0] == -6.0) ) { // TMP
 							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
 						} // TMP
 					}
@@ -1453,6 +1502,11 @@ public:
 				}
 				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
 		
+				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) && (glob_pos[0] == -6.0) ) { // TMP
+					UG_LOG("\n Updated  dump string for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") - TMP\n");
+					UG_LOG(m_aaDumpStr[vrt].c_str() << "\n");
+				}
+				
 				// Extract values of last "cell" (outflow values - only transported components)
 				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 				// TODO: Generalize condition for "middle of outflow subset"
@@ -1477,7 +1531,10 @@ public:
 
 	} // End of call_phreeqc()
 
-	//	TMP: Postprocess method to be called instead of call_phreeqc() - its just a simplified copy of call_phreeqc()
+	//	TMP: Postprocess method to be called instead of call_phreeqc() that just
+	//  prints the solution values (in Gnuplot format) along the center line of
+	//  the "Example 11" domain - without calling PhreeqC!
+	//  Quickhack - its just a simplified copy of call_phreeqc()
 	void call_print(TGridFunction* spGridFct,
 						  const char* subsets,
 						  size_t step,
@@ -1541,8 +1598,6 @@ public:
 			iterEnd = spGridFct->template end<Vertex>(si);
 			iter = spGridFct->template begin<Vertex>(si);
 
-			// Unclear: Is it correct to compute reactions at inflow boundaries? I guess it does not harm but its unnecessary.
-
 			for (; iter != iterEnd; ++iter)
 			{
 				//	get element (vertex)
@@ -1554,19 +1609,10 @@ public:
 					fprintf(file, "%9g \t", glob_pos[ii]);
 				numVerticesPerSubset[si]++;
 				
-				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
+				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) /*&& (glob_pos[0] == -6.0)*/ ) { // TMP
 					UG_LOG("\n Print current solution: Process vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ") - TMP\n");
 				}
-/*				
-				// 1.   Transfer solution data ug4 ==> PhreeqC:
-				// 1.1 get and execute dump string of vertex (stored as attachment)
-				if (m_IPHreeqc.RunString(m_aaDumpStr[vrt].c_str()) != 0) {
-					UG_LOG("call_print: PhreeqC error '" << m_IPHreeqc.GetErrorString());
-					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
-					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-				}
-*/
-				// 1.2 construct block SOLUTION_MODIFY from current ug4 solution values -
+				// Get current ug4 solution values -
 				// 1st loop over all components (and all dofs - only one dof per component currently supposed)
 				// to collect values in a map ...
 				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
@@ -1581,77 +1627,7 @@ public:
 					for (size_t i = 0; i < ind.size(); ++i)
 						(*conc_for_cell_map)[m_vAllCompNames[cc]] = DoFRef(*spGridFct, ind[i]);
 				} // 1st loop over all components - END
-/* Don't call PhreeqC ==> comment everything out
-				// ... used by make_solution_modify_string() to create the
-				// SOLUTION_MODIFY string for current vertex/cell ...
-				std::string modify_and_run_str;
-				make_solution_modify_string(modify_and_run_str, 1, 1); // 1st int: PhreeqC cell index: 1 - we have only one PhreeqC cell!
-			                                                           // 2nd int: ug4 cell index
-				// ... and run string
-				make_run_string(m_RunCellsString,   1); // 1 - we have only one PhreeqC cell!
-				modify_and_run_str.append(m_RunCellsString);
 
-				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
-					UG_LOG("\nmodify_and_run_str:\n");
-					UG_LOG("<quote>\n");
-					UG_LOG("\n"); // (additional new line for easier comparison)
-					UG_LOG(modify_and_run_str << "\n");
-					UG_LOG("</quote>\n");
-				}
-
-				// 2.  do reactions by executing SOLUTION_MODIFY and run string
-				//     to set SOLUTION of our "working" cell (running SOLUTION_MODIFY
-				//     actually belongs to the transfer ug4 ==> PhreeqC)
-				if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
-					UG_LOG("call_print: PhreeqC error '" << m_IPHreeqc.GetErrorString());
-					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
-					UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ... RUN_CELLS; -cells 1\")'!\n");
-				}
-		
-				// 3. Transfer result values from PhreeqC back to ==> ug4:
-				// 3.1 Execute copy_selected_output_to_ug4()
-				copy_selected_output_to_ug4s1t(1); // this fills m_vMapOfAllCompValues
-				if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) {
-					UG_LOG("  call_print: conc after  reaction, step " << step << " \n");
-					//print_ug4s1t_components_for_cell(1);
-					//print_ug4_components_in_map_for_keys(m_vMapOfAllCompValues[1], &m_vAllCompNames); // commented out here because print out is now done directly after setting ug4 vals
-				}
-				// 3.2 Extract values from PhreeqC's selected output:
-				//     2nd loop over all components
-				number val;
-				for (size_t cc = 0; cc < m_vAllCompNames.size(); cc++)
-				{
-					const char *cmp = m_vAllCompNames[cc].c_str();
-					size_t fct = spGridFct->fct_id_by_name(cmp);
-					//	get multiindices of element
-					spGridFct->dof_indices(vrt, fct, ind);
-
-					// 	loop all dofs
-					for (size_t i = 0; i < ind.size(); ++i)
-					{
-						val = (*conc_for_cell_map)[m_vAllCompNames[cc]];
-						//	set value ...
-						DoFRef(*spGridFct, ind[i]) = val;
-						// ... and print it to file
-						fprintf(file, "%10g \t", val);
-						// ... and also to shell / log file - TMP
-						if ( (m_verbosity > 4) && (glob_pos[1] == 0.01) ) { // TMP
-							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
-						} // TMP
-					}
-				} // 2nd loop over all components - END
-				fprintf(file, "\n");
-
-				// 3.3 Update dump string (and store it back into attachment),
-				//      i.e. store new PhreeqC cell content into it, for next time step:
-				if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
-					UG_LOG("call_print: PhreeqC error '" << m_IPHreeqc.GetErrorString());
-					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
-					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
-				}
-				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
-		
-*/		
 				// Extract values of last "cell" (outflow values - only transported components)
 				// from map m_vMapOfAllCompValues - can be printed by print_outflow():
 				// TODO: Generalize condition for "middle of outflow subset"
@@ -1688,11 +1664,31 @@ public:
 		UG_LOG("   ug_advection_step:!\n");
 		// Do advection step by simply shifting values from left to right
 
-		// Idea: Find vertices by coordinates - is there a function/method to accomplish this? FindVertexByCoordiante(), defined in vertex_util.cpp?
+		// Idea: Find vertices by coordinates along a line through the middle of the column - is there a function/method to accomplish this?
+		// Maybe FindVertexByCoordiante(), defined in vertex_util.cpp?
 		// Vertex* FindVertexByCoordiante(vector3& coord, VertexIterator iterBegin, VertexIterator iterEnd,	Grid::VertexAttachmentAccessor<APosition>& aaPos)
-		// along a line through the ("Example 11") column (of 40 cells/vertices),
-		size_t nVerticesInXDir = 41;
+		// Or a function to get domain info at least, maybe UGXFileInfo::parse_file() in file_io_ugx.cpp
+		// E.g. for "Example 11" column with 40 cells/vertices:
 
+		// grids/channel_0.08x0.02_20-quads.ugx (Example 11):
+		/*
+		number x_l       =   0.0;
+		number x_r       =   0.08;
+		number y_m       =   0.001;
+		size_t nXElems_0 =  20;
+		int    numRefs   =   1;
+		*/
+
+		// grids/channel_20x5_20-quads_normalized.ugx (Weimar Simplest; 03023017):
+		number x_l       = -10.0;
+		number x_r       = +10.0;
+		number y_m       =   0.0;
+		size_t nXElems_0 =  10;
+		int numRefs      =   2;
+
+		size_t nVerticesInXDir = nXElems_0 * (1 << numRefs) + 1; // Example 11: 41      for 1 ref; Weimar Simplest: 11 vertices for 0, 21 vertices for 1, 41    for 2 refs 
+		number Delta_x = (x_r - x_l) / (nVerticesInXDir - 1);    // Example 11: 0.002 m for 1 ref; Weimar Simplest:   2 m       for 0,  1 m        for 1, 0.5 m for 2 refs
+		
 //	domain type and position_type
 		typedef typename TGridFunction::domain_type domain_type;
 		typedef typename domain_type::position_type position_type;
@@ -1710,7 +1706,7 @@ public:
 		std::vector<Vertex*> vVertexList(nVerticesInXDir, NULL);
 		for (size_t ci = 0; ci < nVerticesInXDir; ++ci)
 		{
-			vector2 coord(ci*0.002, 0.01);
+			vector2 coord(x_l + ci*Delta_x, y_m);
 			
 		// loop subsets, for each subset loop vertices
 		for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)

@@ -39,7 +39,7 @@
  *               within ug4.
  *               Second version that resembles the way PhreeqC was coupled to r3t:
  *                  1. The PhreeqC module consists of only one cell; that
- *                  2. is processed in s1t_advection_step ever and ever again
+ *                  2. is processed in s1t_advection_step over and over again
  *               ==> only one SOLUTION_MODIFY block for the current cell is
  *               prepared and executed; all other PhreeqC reactants that are not
  *               transported (EXCHANGE etc.) are handled via a DUMP string per cell
@@ -93,12 +93,13 @@ if only one PhreeqC cell a "DUMP string" per cell was introduced which might be 
 If this is figured out an improvement would be to store also exchange quantities as (node) values in ug4-s1t, and to prepare and execute also EXCHANGE_MODIFY blocks etc.
 
 Outline of this coupling:
-1. PhreeqC is initialized by executing its input file
+1. PhreeqC is initialized by executing its input file; a DUMP string is created and stored for every cell/node of the problem (e.g. the cells of a column in a 1D model)
 2. PhreeqC's "SELECTED_OUTPUT" block is constructed using the names of the components ("pollutants") transported by ug4, as defined in the LUA script.
 3. Before each call of PhreeqC's "RUN_CELLS ..." string
 3.1 first a cell specific DUMP string is executed to restore the "content" of the corresponding cell, and
 3.2 second a block "SOLUTION_MODIFY" is constructed using the (new) ug4-s1t solution values, with which the PhreeqC cell is updated.
-4. After each call of PhreeqC's "RUN_CELLS ..." string the PhreeqC result is copied back to ug4-s1t
+4. After each call of PhreeqC's "RUN_CELLS ..." string the PhreeqC result is copied back to ug4-s1t,
+and finally the DUMP string of the cell is updated.
 
 ********************
 Unclear:
@@ -166,6 +167,9 @@ private:
 	const char* m_PhreeqCInputfile;
 	const char* m_PhreeqCOutputfile;
 	const char* m_GnuplotFileBasename;
+
+	bool m_printToPhreeqCOutputfile             = false;
+	//bool m_printToPhreeqCSelectedOutputfile     = false;
 
 	std::string m_CompUnit;
 
@@ -249,6 +253,12 @@ public:
 		m_PhreeqCOutputfile = file;
 	}
 
+	//	Enable/disable writing to PhreeqCs output file
+	void set_phreeqc_outputfile_on(bool print2outputfile) {
+		UG_LOG("S1TPhreeqC::set_phreeqc_outputfile_on: Printing to PhreeqC output file " << (print2outputfile ? "enabled (slowdowns to be expected)" : "disabled") << "!\n");
+		m_printToPhreeqCOutputfile = print2outputfile;
+	}
+	
 	//	Setup PhreeqC problem
 	void phreeqc_problem_setup(const char* fname,
 							   const char* keywords,
@@ -433,8 +443,19 @@ public:
 		if (m_PhreeqCInputfile == NULL)
 			UG_THROW("run_phreeqc_standalone: input file not defined - call 'set_phreeqc_inputfile()' before!\n");
 		
-		if (m_PhreeqCOutputfile == NULL)
-			UG_THROW("run_phreeqc_standalone: output file not defined - call 'set_phreeqc_outputfile()' before!\n");
+		// Enable printing to the PhreeqC "main" output file and set its name (or
+		// leave its default name 'phreeqc.id.out' (id = 0 with only one instance
+		// of IPhreeqC; enabling printing can significantly slow down execution
+		//if (m_printToPhreeqCOutputfile == true) {
+			m_IPHreeqc.SetOutputFileOn(true);
+			if (m_PhreeqCOutputfile == NULL) {
+				UG_LOG("run_phreeqc_standalone: output file not defined (by calling 'set_phreeqc_outputfile()') - take default file name phreeqc.id.out (id = 0 with only one instance of IPhreeqC)!\n");
+			} else {
+				m_IPHreeqc.SetOutputFileName(m_PhreeqCOutputfile);
+			}
+		//}
+		// Maybe we could also enable printing to the PhreeqC selected output file
+		// (by executing m_IPHreeqc.SetSelectedOutputFileOn(true);) here.
 		
 		if (m_IPHreeqc.LoadDatabase(m_PhreeqCDatabase) != 0) {
 			UG_LOG("run_phreeqc_standalone: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
@@ -651,6 +672,12 @@ public:
 		number val_O  = (*conc_for_cell_map)["O"];
 
 		std::stringstream ss;
+		
+		// Increase precision to match precision of SOLUTION_RAW blocks written by IPhreeqC:
+		//int old_precision = std::cout.precision();
+		int new_precision = std::numeric_limits<double>::digits10-1; // should be something like 15-1 (i.e. DBL_DIG-1; cf. precision set in IPhreeqC's Solution.cxx)
+		ss.precision(new_precision);
+
 		ss << "SOLUTION_MODIFY " << phrqc_cell   << "\n";
 		ss << "   -cb      "     << val_cb       << "\n"; 
 		ss << "   -total_h "     << val_H        << "\n"; 
@@ -941,16 +968,31 @@ public:
 		if (m_PhreeqCInputfile == NULL)
 			UG_THROW("init_phreeqc: input file  not defined - call 'set_phreeqc_inputfile()'  before!\n");
 
-		if (m_PhreeqCOutputfile == NULL)
-			UG_THROW("init_phreeqc: output file not defined - call 'set_phreeqc_outputfile()' before!\n");
-
+		// Enable printing to the PhreeqC "main" output file and set its name (or
+		// leave its default name 'phreeqc.id.out' (id = 0 with only one instance
+		// of IPhreeqC; enabling printing can significantly slow down execution
+		if (m_printToPhreeqCOutputfile == true) {
+			m_IPHreeqc.SetOutputFileOn(true);
+			//if (m_verbosity > 8)
+			UG_LOG("init_phreeqc: m_IPHreeqc.GetOutputFileOn() = " << (m_IPHreeqc.GetOutputFileOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
+			if (m_PhreeqCOutputfile == NULL) {
+				UG_LOG("init_phreeqc: output file not defined (by calling 'set_phreeqc_outputfile()') - take default file name phreeqc.id.out (id = 0 with only one instance of IPhreeqC)!\n");
+			} else {
+				m_IPHreeqc.SetOutputFileName(m_PhreeqCOutputfile);
+			}
+		}
+		// Note: We do not enable printing to the PhreeqC selected output file
+		// (by executing m_IPHreeqc.SetSelectedOutputFileOn(true);) - I doubt
+		// its of use / it might even interfere with the SELECTED_OUTPUT
+		// mechanism used for the coupling
+		
 		// load PhreeqC database
 		if (m_IPHreeqc.LoadDatabase(m_PhreeqCDatabase) != 0) {
 			UG_LOG("init_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString() << "' - ");
 			UG_THROW("Unable to load database '" << m_PhreeqCDatabase << "'!\n");
 		}
 
-		 // Enable DUMP mechanism (dumping of PhreeqC cell content into string)
+		// Enable DUMP mechanism (dumping of PhreeqC cell content into string)
 		m_IPHreeqc.SetDumpStringOn(true);
 		if (m_verbosity > 8)
 			UG_LOG("init_phreeqc: m_IPHreeqc.GetDumpStringOn() = " << (m_IPHreeqc.GetDumpStringOn() ? "ON":"OFF") << " (after setting to \"ON\")\n");
@@ -998,9 +1040,9 @@ public:
 			UG_LOG("           Names of ug4-s1t comps:");
 			for (size_t cc = 0; cc < m_vUG4TransportedCompNames.size(); cc++)
 				UG_LOG("\t'" << m_vUG4TransportedCompNames[cc].c_str() << "'");
-			UG_LOG("           Names of PhreeqC comps:");
+			UG_LOG("\n           Names of PhreeqC comps:");
 			for(std::list<std::string>::const_iterator it = phreeqc_cmp_list.begin(); it != phreeqc_cmp_list.end(); ++it)
-				UG_LOG("\t'" << std::setw(8) << it->c_str() << "'");
+				UG_LOG("\t'" << /*std::setw(8) << */ it->c_str() << "'");
 			UG_LOG("\n");
 			UG_THROW("Maybe 'setup_pollutants()' was not (yet) executed with correct arguments!\n");
 		}
@@ -1081,6 +1123,7 @@ public:
 
 		// Create elements of a map for storing outflow values for each step:
 		m_vUG4OutflowCompNames = &m_vUG4TransportedCompNames;
+		//m_vUG4OutflowCompNames = &m_vAllCompNames; // get output for all components (24012017); Note: Adapt gnuplot files to the changed output format!
 		for (size_t cc = 0; cc < m_vUG4OutflowCompNames->size(); cc++)
 		{
 			key = (*m_vUG4OutflowCompNames)[cc];
