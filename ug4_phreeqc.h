@@ -203,18 +203,18 @@ private:
 	const char* m_PhreeqCOutputfile;
 	const char* m_GnuplotFileBasename;
 
-	bool m_printToPhreeqCOutputfile             = false;
-	//bool m_printToPhreeqCSelectedOutputfile     = false;
+	bool m_printToPhreeqCOutputfile;
+	//bool m_printToPhreeqCSelectedOutputfile;
 
 	std::string m_CompUnit;
 
 	KeyVector m_vPhreeqCKeywords;
-	bool m_UsePhreeqCKeyword_SOLUTION           = false; // is probably always contained in PhreeqC input but keyword can apparently be omitted in DUMP string 
-	bool m_UsePhreeqCKeyword_EXCHANGE           = false;
-	bool m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES = false;
-	bool m_UsePhreeqCKeyword_SURFACE            = false;
-	bool m_UsePhreeqCKeyword_GAS_PHASE          = false;
-	bool m_UsePhreeqCKeyword_SOLID_SOLUTION     = false;
+	bool m_UsePhreeqCKeyword_SOLUTION; // is probably always contained in PhreeqC input but keyword can apparently be omitted in DUMP string 
+	bool m_UsePhreeqCKeyword_EXCHANGE;
+	bool m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES;
+	bool m_UsePhreeqCKeyword_SURFACE;
+	bool m_UsePhreeqCKeyword_GAS_PHASE;
+	bool m_UsePhreeqCKeyword_SOLID_SOLUTION;
 	
 	// Members for an implementation of "ug4-s1t-phreeqc" - a "simple 1-D transport" (s1t)
 	// coupled with PhreeQc, based on ug4 - but not using its dof's, as a proof of concept:
@@ -276,6 +276,13 @@ public:
 		m_PhreeqCInputfile(NULL),
 		m_PhreeqCOutputfile(NULL),
 		m_GnuplotFileBasename(NULL),
+		m_printToPhreeqCOutputfile(false),
+		m_UsePhreeqCKeyword_SOLUTION(false)
+		m_UsePhreeqCKeyword_EXCHANGE(false)
+		m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES(false),
+		m_UsePhreeqCKeyword_SURFACE(false),
+		m_UsePhreeqCKeyword_GAS_PHASE(false),
+		m_UsePhreeqCKeyword_SOLID_SOLUTION(false),
 		m_verbosity(0)
 	{
 
