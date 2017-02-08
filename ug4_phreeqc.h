@@ -277,8 +277,8 @@ public:
 		m_PhreeqCOutputfile(NULL),
 		m_GnuplotFileBasename(NULL),
 		m_printToPhreeqCOutputfile(false),
-		m_UsePhreeqCKeyword_SOLUTION(false)
-		m_UsePhreeqCKeyword_EXCHANGE(false)
+		m_UsePhreeqCKeyword_SOLUTION(false),
+		m_UsePhreeqCKeyword_EXCHANGE(false),
 		m_UsePhreeqCKeyword_EQUILIBRIUM_PHASES(false),
 		m_UsePhreeqCKeyword_SURFACE(false),
 		m_UsePhreeqCKeyword_GAS_PHASE(false),
