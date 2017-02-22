@@ -38,22 +38,34 @@
 # and Programming Languages, available under ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/IPhreeqc.pdf
 #
 ################################################################################
-
+# 21022017:
+# Testwise added inclusion of a library of PhreeqcRM (PhreeqcRM -- A reaction
+# module for transport simulators based on the geochemical model PHREEQC.
+# See http://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/index.html
+# for the sources etc.
+# Installation of that package is the same as for IPhreeqC.
+# So far PhreeqCRM is not mandatory for running this plugin
+################################################################################
+ 
 # Specify the name of this plugin:
 set(pluginName	PhreeqC)
 
 # Specify the path to the plugin (relative to ug's root path) and its sources:
 set(pluginPath  plugins/PhreeqC)
-set(SOURCES	phreeqc_plugin.cpp phreeqc_reaction.h)
+set(SOURCES	phreeqc_plugin.cpp s1t_phreeqc.h ug4_phreeqc.h)
 
 # Specify the path to the IPhreeqC package (downloadable from e.g.
 # ftp://brrftp.cr.usgs.gov/pub/charlton/iphreeqc/iphreeqc-3.3.2-10335.tar.gz):
+# PhreeqcRM:
+# ftp://brrftp.cr.usgs.gov/pub/charlton/phreeqcrm/phreeqcrm-3.3.10-12220.tar.gz
 
-#set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.2-10335)
-set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.5-10806)
+set( IPHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.5-10806)
+set(PHREEQCRM_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/phreeqcrm-3.3.10-12220)
 
-# TODO: Make PhreeqC installable by 'uginstall', and make path to PhreeqC
-# configurable via CMake parameter - detect path to the PhreeqC-Library:
+################################################################################
+# TODO:
+# Make these PhreeqC packaged installable by 'uginstall', and make path to
+# PhreeqC configurable via CMake parameter - detect path to the PhreeqC-Library:
 #
 #if(PHREEQC_PATH)
 #    # the user can supply a PHREEQC path for his own compiled PhreeqC library   
@@ -63,17 +75,22 @@ set(PHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.5-108
 #    UGInstall("PHREEQC" INTERNAL_PHREEQC_PATH)
 #    message(STATUS "Info: PHREEQC is ON, using uginstall provided path ${INTERNAL_PHREEQC_PATH}")    
 #endif(PHREEQC_PATH)
+################################################################################
 
 message(STATUS "    ###### Begin of CMakeLists.txt for PhreeqC plugin: ################################################")
-message(STATUS "    INFO: 'UG_ROOT_PATH'        = '${UG_ROOT_PATH}'      (TMP)")
-message(STATUS "    INFO: 'PHREEQC_ROOT_PATH'   = '${PHREEQC_ROOT_PATH}' (TMP)")
+message(STATUS "    INFO:          'UG_ROOT_PATH'  = '${UG_ROOT_PATH}'      (TMP)")
+message(STATUS "    INFO:    'IPHREEQC_ROOT_PATH'  = '${IPHREEQC_ROOT_PATH}' (TMP)")
+message(STATUS "    INFO:   'PHREEQCRM_ROOT_PATH'  = '${PHREEQCRM_ROOT_PATH}' (TMP)")
 
 if(DEBUG)
-	set(PHREEQCLIB_BASENAME IPhreeqcd) # base name of IPhreeqc lib if built with CMAKE_BUILD_TYPE = 'Debug'
+	set( IPHREEQC_LIB_BASENAME  IPhreeqcd) # base name of IPhreeqc lib if built with CMAKE_BUILD_TYPE = 'Debug'
+	set(PHREEQCRM_LIB_BASENAME PhreeqcRMd) # base name of PhreeqcRM lib if built with CMAKE_BUILD_TYPE = 'Debug'
 else(DEBUG)
-	set(PHREEQCLIB_BASENAME IPhreeqc)  # base name of IPhreeqc lib if built with CMAKE_BUILD_TYPE = ''
+	set( IPHREEQC_LIB_BASENAME  IPhreeqc)  # base name of IPhreeqc lib if built with CMAKE_BUILD_TYPE = ''
+	set(PHREEQCRM_LIB_BASENAME PhreeqcRM)  # base name of PhreeqcRM lib if built with CMAKE_BUILD_TYPE = 'Debug'
 endif(DEBUG)
-#message(STATUS "    INFO: 'PHREEQCLIB_BASENAME' = '${PHREEQCLIB_BASENAME}' - TMP)")
+message(STATUS "    INFO: 'IPHREEQC_LIB_BASENAME'  = '${IPHREEQC_LIB_BASENAME}' - TMP)")
+message(STATUS "    INFO: 'PHREEQCRM_LIB_BASENAME' = '${PHREEQCRM_LIB_BASENAME}' - TMP)")
 
 #MESSAGE(STATUS "    INFO: CMAKE_FIND_LIBRARY_SUFFIXES before resetting: " ${CMAKE_FIND_LIBRARY_SUFFIXES} )
 if (STATIC_BUILD)
@@ -90,16 +107,26 @@ if (STATIC_BUILD)
 endif(STATIC_BUILD)
 #MESSAGE(STATUS "    INFO: CMAKE_FIND_LIBRARY_SUFFIXES after  resetting: " ${CMAKE_FIND_LIBRARY_SUFFIXES} )
 	
-# Find library:
-find_library(PHREEQC_LIB NAMES ${PHREEQCLIB_BASENAME} PATHS ${PHREEQC_ROOT_PATH}/build/)
-#message(STATUS "    INFO: After  executing :        'PHREEQC_LIB'        = '${PHREEQC_LIB}' (TMP)")
-message(STATUS "    INFO: 'PHREEQC_LIB'         = '${PHREEQC_LIB}'       (TMP; as found by 'find_library()')")
+################################################################################
+# Find library for IPhreeqC:
+find_library(IPHREEQC_LIB NAMES ${IPHREEQC_LIB_BASENAME} PATHS ${IPHREEQC_ROOT_PATH}/build/)
 
-if(PHREEQC_LIB-NOTFOUND)
-	message(FATAL_ERROR "    ERROR in CMakeLists.txt: Couldn't find PHREEQC in the specified path.")
-else(PHREEQC_LIB-NOTFOUND)
-	#add_definitions(-DUG_PHREEQC) # no longer used!
-endif(PHREEQC_LIB-NOTFOUND)
+if(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
+	message(FATAL_ERROR "    ERROR in PhreeqC CMakeLists.txt: Couldn't find an IPhreeqC library in the specified path.")
+else(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
+	message(STATUS "    INFO: 'IPHREEQC_LIB'  found at : '${IPHREEQC_LIB}'       (by 'find_library()')")
+endif(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
+
+# ================================================================================
+# Find library for PhreeqcRM:
+find_library(PHREEQCRM_LIB NAMES ${PHREEQCRM_LIB_BASENAME} PATHS ${PHREEQCRM_ROOT_PATH}/build/)
+
+if(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+	message(WARNING "    WARNING in PhreeqC CMakeLists.txt: Couldn't find an PhreeqcRM library in the specified path.") # currently only a warning.
+else(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+	message(STATUS "    INFO: 'PHREEQCRM_LIB' found at : '${PHREEQCRM_LIB}'       (by 'find_library()')")
+endif(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+
 message(STATUS "    ###### End   of CMakeLists.txt for PhreeqC plugin: ################################################")
 
 ################################################################################
@@ -113,13 +140,19 @@ project(UG_PLUGIN_${pluginName})
 include(${UG_ROOT_CMAKE_PATH}/ug_plugin_includes.cmake)
 
 if(buildEmbeddedPlugins)
-#	message(STATUS "    INFO: 'buildEmbeddedPlugins' is true (TMP)")
+	message(STATUS "    INFO: 'buildEmbeddedPlugins' is true (TMP)")
 	# add the sources to ug4's sources
 	ExportSources(${CMAKE_CURRENT_SOURCE_DIR} ${SOURCES})
-	ExportDependencies(${PHREEQC_LIB})
-	ExportIncludes(${PHREEQC_ROOT_PATH}/src
-		       ${PHREEQC_ROOT_PATH}/src/phreeqcpp/common
-		       ${PHREEQC_ROOT_PATH}/src/phreeqcpp/PhreeqcKeywords)
+	ExportDependencies(${IPHREEQC_LIB})
+	if(NOT ${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+	       ExportDependencies(${PHREEQCRM_LIB})
+	endif(NOT ${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+	ExportIncludes(${IPHREEQC_ROOT_PATH}/src
+		       ${IPHREEQC_ROOT_PATH}/src/phreeqcpp/common
+		       ${IPHREEQC_ROOT_PATH}/src/phreeqcpp/PhreeqcKeywords
+		       # include pathes for PhreeqcRM (should not harm if not existent)
+		       ${PHREEQCRM_ROOT_PATH}/src #                                  # for PhreeqcRM.h ("main" header file of PhreeqcRM lib)
+		       ${PHREEQCRM_ROOT_PATH}/src/IPhreeqcPhast/IPhreeqc/phreeqcpp/) # for NameDouble.h (and maybe further header files inside that path (NameDouble.h was the first not found))
 else(buildEmbeddedPlugins)
 #	message(STATUS "    INFO: 'buildEmbeddedPlugins' is false (TMP)")
 	# create a shared library from the sources and link it against ug4.
@@ -127,16 +160,16 @@ else(buildEmbeddedPlugins)
 
 #	get_property(inc_dirs DIRECTORY PROPERTY INCLUDE_DIRECTORIES)
 #	message(STATUS "    INFO: Before executing 'include_directories()': 'INCLUDE_DIRECTORIES' = '${inc_dirs}'; TMP)")
-	include_directories(${PHREEQC_ROOT_PATH}/src
-		            ${PHREEQC_ROOT_PATH}/src/phreeqcpp/common
-			    ${PHREEQC_ROOT_PATH}/src/phreeqcpp/PhreeqcKeywords)
+	include_directories(${IPHREEQC_ROOT_PATH}/src
+		            ${IPHREEQC_ROOT_PATH}/src/phreeqcpp/common
+			    ${IPHREEQC_ROOT_PATH}/src/phreeqcpp/PhreeqcKeywords)
 #	get_property(inc_dirs DIRECTORY PROPERTY INCLUDE_DIRECTORIES)
 #	message(STATUS "    INFO: After  executing 'include_directories()': 'INCLUDE_DIRECTORIES' = '${inc_dirs}'; TMP)")
 
 #	message(STATUS "    INFO: Before setting   'linkLibraries': 'linkLibraries' = '${linkLibraries}' (TMP)")
-	set(linkLibraries ${linkLibraries} ${PHREEQC_LIB})
+	set(linkLibraries ${linkLibraries} ${IPHREEQC_LIB})
 #	message(STATUS "    INFO: After  setting   'linkLibraries': 'linkLibraries' = '${linkLibraries}' (TMP)")
 
 	target_link_libraries (${pluginName} ug4)
-	target_link_libraries (${pluginName} ${PHREEQC_LIB})
+	target_link_libraries (${pluginName} ${IPHREEQC_LIB})
 endif(buildEmbeddedPlugins)

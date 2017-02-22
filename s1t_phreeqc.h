@@ -230,8 +230,8 @@ public:
 		m_UsePhreeqCKeyword_SURFACE(false),
 		m_UsePhreeqCKeyword_GAS_PHASE(false),
 		m_UsePhreeqCKeyword_SOLID_SOLUTION(false),
-		m_evalpoint(40),
-		m_verbosity(0)
+		m_verbosity(0),
+		m_evalpoint(40)
 	{
 
 	};

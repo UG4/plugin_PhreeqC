@@ -268,3 +268,18 @@ Further options in ParaView:
 After loading the data for a 3-D representation of a 2-D problem add e.g. the
 filter "Warp By Scalar" (menu "Filters > Search...", search for "Warp"; then
 adapt scaling factor if necessary).
+
+################################################################################
+6. Coupling PhreeqcRM to ug4
+################################################################################
+Testwise support for coupling PhreeqcRM (PhreeqcRM -- A reaction module for transport
+simulators based on the geochemical model PHREEQC) to ug4 via PhreeqC plugin added.
+
+To use it: Install a PhreeqcRM library by
+* downloading PhreeqcRM from http://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/index.html
+* build a library (corresponding steps as for building a IPhreeqC library, see above).
+
+To activate its functionality define the macro '#define _USE_PHREEQCRM_' at the
+beginning of ug4_phreeqc.h.
+
+Currently a PhreeqcRM library is only mandatory if that macro is defined.

@@ -261,7 +261,7 @@ set_target_properties(IPhreeqc PROPERTIES RELWITHDEBINFO_POSTFIX "rwdi")
 # (which is due to limitations of clang compared to "real" gcc, cf.
 # http://stackoverflow.com/questions/23666809/clang-encoding-warning),
 # e.g. "... print.cpp:1470:67: warning: illegal character encoding in string
-# literal [-Winvalid-source-encoding]"):
+# literal [-Winvalid-source-encoding]":
 if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
   target_compile_definitions(IPhreeqc PUBLIC NO_UTF8_ENCODING)
 endif ()

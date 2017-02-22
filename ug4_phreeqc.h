@@ -122,9 +122,9 @@ Not necessary here:
 9. Create DUMP string and execute it, store DUMP string for each cell in the column
 
 
-(B) In call_phreeqc() - as already sketched in call_phreeqc_per_cell():
+(B) In call_phreeqc():
 1.  Transfer solution data ug4 ==> PhreeqC:
-1.1 run string DUMP_STRING (stored as attachment)
+1.1 run string DUMP_STRING (stored as attachment) to get cell content from previous time step
 1.2 create SOLUTION_MODIFY, create run string
 
 2.  execute SOLUTION_MODIFY and run string (run SOLUTION_MODIFY is strictly spoken part of the transfer ug4 ==> PhreeqC)
@@ -153,8 +153,17 @@ Unclear:
 #ifndef __UG4_PHREEQC_H__
 #define __UG4_PHREEQC_H__
 
+#define _USE_PHREEQCRM_NO
+#define _WRITE_GNUPLOT_FILE_PER_TIMESTEP_NO
+
+
 // Include IPhreeqC header
 #include  "IPhreeqc.hpp"
+
+// Include PhreeqcRM header
+#ifdef _USE_PHREEQCRM_
+#include "PhreeqcRM.h"
+#endif
 
 #ifdef UG_PARALLEL
 #include "lib_algebra/parallelization/parallelization_util.h"
@@ -315,7 +324,7 @@ public:
 
 	//	Enable/disable writing to PhreeqCs output file
 	void set_phreeqc_outputfile_on(bool print2outputfile) {
-		UG_LOG("S1TPhreeqC::set_phreeqc_outputfile_on: Printing to PhreeqC output file " << (print2outputfile ? "enabled (slowdowns to be expected)" : "disabled") << "!\n");
+		UG_LOG("UG4PhreeqC::set_phreeqc_outputfile_on: Printing to PhreeqC output file " << (print2outputfile ? "enabled (slowdowns to be expected)" : "disabled") << "!\n");
 		m_printToPhreeqCOutputfile = print2outputfile;
 	}
 	
@@ -406,6 +415,238 @@ public:
 		UG_LOG("UG4PhreeqC::set_evalpoint: Set evaluation point to [" << x << ", " << y << "]!\n");
 		m_evalpoint[0] = x;
 		m_evalpoint[1] = y;
+	}
+
+	// Call PhreeqcRM (PhreeqcRM -- A reaction module for transport simulators 
+	// based on the geochemical model PHREEQC.
+	// See http://wwwbrr.cr.usgs.gov/projects/GWC_coupled/phreeqc/index.html
+	// for the sources etc.
+	// Cf. https://github.com/simulkade/chalkgeochem/ for the statements below.
+	int run_phreeqcrm_standalone(void)
+	{
+#ifdef _USE_PHREEQCRM_
+		int nxyz = 1;
+		int nthreads = 1;
+		int status;
+		std::string filePrefix("surf_cmplx");
+		
+		UG_LOG("UG4PhreeqC::run_phreeqc_standalone: Create an instance of 'PhreeqcRM'!\n");
+		PhreeqcRM  phreeqc_rm(nxyz, nthreads);
+
+		status = phreeqc_rm.SetComponentH2O(false); // SetComponentH2O(false) is what we observe with IPhreeqC
+		status = phreeqc_rm.SetFilePrefix(filePrefix);
+		
+		if ((status = phreeqc_rm.OpenFiles()) != 0) { // opens log file and output file in $UG4_ROOT/bin/
+			UG_LOG("run_phreeqcrm_standalone: PhreeqcRM error status '" << status << "' - ");
+			phreeqc_rm.DecodeError(status);
+			UG_THROW("Unable to open files with (hard coded) prefix '" << filePrefix << "'!\n");
+		}
+
+		// Set concentration units
+		UG_LOG("1. Settings:\n");
+		UG_LOG("1.1 Set concentration units:\n");
+		status = phreeqc_rm.SetUnitsSolution(2);      // 1, mg/L; 2, mol/L; 3, kg/kgs
+		status = phreeqc_rm.SetUnitsPPassemblage(1);  // 0, mol/L cell; 1, mol/L water; 2 mol/kg rock
+		status = phreeqc_rm.SetUnitsExchange(1);      // 0, mol/L cell; 1, mol/L water; 2 mol/kg rock
+		status = phreeqc_rm.SetUnitsSurface(2);       // 0, mol/L cell; 1, mol/L water; 2 mol/kg rock
+		status = phreeqc_rm.SetUnitsGasPhase(1);      // 0, mol/L cell; 1, mol/L water; 2 mol/kg rock
+		status = phreeqc_rm.SetUnitsSSassemblage(1);  // 0, mol/L cell; 1, mol/L water; 2 mol/kg rock
+		status = phreeqc_rm.SetUnitsKinetics(1);      // 0, mol/L cell; 1, mol/L water; 2 mol/kg rock
+
+		UG_LOG("1.2 Set time conversion, representative volumen, porosity, saturation:\n");
+		// Set conversion from seconds to user units (days)
+		double time_conversion = 1.0 / 86400;
+		status = phreeqc_rm.SetTimeConversion(time_conversion);
+		// Set representative volume
+		std::vector<double> rv;
+		rv.resize(nxyz, 1.0);
+		status = phreeqc_rm.SetRepresentativeVolume(rv);
+		// Set initial porosity
+		std::vector<double> por;
+		por.resize(nxyz, 0.2);
+		status = phreeqc_rm.SetPorosity(por);
+		// Set initial saturation
+		std::vector<double> sat;
+		sat.resize(nxyz, 1.0);
+		status = phreeqc_rm.SetSaturation(sat);
+
+//here we map the transport grids to the chemistry solver
+//in this case, I'm solving chemistry in all the grids.
+//however, we can have fewer chemistry cells to save calculation time
+		UG_LOG("2. Map transport grid to the chemistry solver\n");
+		std::vector<int> grid2chem;
+		grid2chem.resize(nxyz, -1);
+		for (int i=0; i<nxyz; i++)
+		{
+			grid2chem[i]=i;
+		}
+		if ((status= phreeqc_rm.CreateMapping(grid2chem)) != 0) {
+			UG_LOG("run_phreeqcrm_standalone: PhreeqcRM error status '" << status << "' - ");
+			phreeqc_rm.DecodeError(status);
+			UG_THROW("Error executing phreeqc_rm.CreateMapping(grid2chem)\n");
+		}
+		if ((status = phreeqc_rm.LoadDatabase(m_PhreeqCDatabase)) != 0) {
+			UG_LOG("run_phreeqcrm_standalone: PhreeqcRM error status '" << status << "' - ");
+			phreeqc_rm.DecodeError(status);
+			UG_THROW("Unable to load database '" << m_PhreeqCDatabase << "'!\n");
+		}
+		UG_LOG("3. Run input file '" << m_PhreeqCInputfile << "' (for workers, initial phreeqc instance, and utility instance)'!\n");
+		// 'true' for workers, 'true' for initial phreeqc, 'true' for utility
+		if ((status = phreeqc_rm.RunFile(true, true, true, m_PhreeqCInputfile)) != 0) {
+			UG_LOG("run_phreeqcrm_standalone: PhreeqcRM error status '" << status << "' - ");
+			phreeqc_rm.DecodeError(status);
+			UG_THROW("Error executing 'RunFile(" << m_PhreeqCInputfile << ")'!\n");
+		}
+
+		UG_LOG("4. Transfer solutions and reactants from the InitialPhreeqc instance to the reaction-module workers by runnning phreeqc_rm.InitialPhreeqc2Module(Initial_conditions1)\n");
+		std::vector<int> ic1;
+		ic1.resize(nxyz*7, -1);
+		// Note: The following settings are processed by InitialPhreeqc2Module() (and subsequently called functions/methods)
+		// and must fit the definitions in the PhreeqC input file. E.g. the line 'ic1[3*nxyz + i] =  1;' means that the
+		// PhreeqC input fil must contain a block SURFACE
+		for (int i = 0; i < nxyz; i++)
+		{
+			ic1[         i] =  1;    // Solution 1
+			ic1[  nxyz + i] = -1;    // Equilibrium phases none
+			ic1[2*nxyz + i] = -1;    // Exchange none
+			ic1[3*nxyz + i] =  1;    // Surface 1
+			ic1[4*nxyz + i] = -1;    // Gas phase none
+			ic1[5*nxyz + i] = -1;    // Solid solutions none
+			ic1[6*nxyz + i] = -1;    // Kinetics none
+		}
+		if ((status = phreeqc_rm.InitialPhreeqc2Module(ic1)) != 0) {
+			UG_LOG("run_phreeqcrm_standalone: PhreeqcRM error status '" << status << "' - ");
+			phreeqc_rm.DecodeError(status);
+			UG_THROW("Error executing 'InitialPhreeqc2Module(ic1)!\n");
+		}
+
+		UG_LOG("5. Run phreeqc_rm.FindComponents()\n");
+		int ncomps = phreeqc_rm.FindComponents(); // accumulates a list of elements
+		UG_LOG("FindComponents() returned ncomps = '"<< ncomps << "'\n");
+
+// This is not necessary; just to show that the molar weight can be shown for elements
+// GetComponents return the elements that are listed by the FindComponents call
+		const std::vector<std::string> &components = phreeqc_rm.GetComponents();
+		const std::vector<double> & gfw = phreeqc_rm.GetGfw();
+		for (int i = 0; i < ncomps; i++)
+		{
+			std::ostringstream strm;
+			strm.width(10);
+			strm << components[i] << "    " << gfw[i] << "\n";
+			phreeqc_rm.OutputMessage(strm.str());
+			phreeqc_rm.ScreenMessage(strm.str()); // prints the message on the screen
+		}
+// prints a list of elements with their molecular weight
+
+		UG_LOG("number of components: '"<< components.size() << "'\n");
+		// *** NOW THE IMPORTANT PART ***
+		// working with concentrations
+		UG_LOG("I.  working with concentrations\n");
+		// we run the model once to equilibrate the system at time zero
+		UG_LOG("1. Run the model once to equilibrate the system at time zero\n");
+		std::vector<double> c;
+		phreeqc_rm.SetTime(0.0);
+		phreeqc_rm.SetTimeStep(0.0);
+		UG_LOG("1.1 Run phreeqc_rm.RunCells():\n");
+		phreeqc_rm.RunCells();
+		UG_LOG("1.2 Run phreeqc_rm.GetConcentrations():\n");
+		phreeqc_rm.GetConcentrations(c);
+
+		UG_LOG("\nnumber of components: '"<< components.size() << "'\n");
+
+		for (int i = 0; i < ncomps; i++)
+		{
+			std::ostringstream strm;
+			strm.width(10);
+			strm << components[i] << "    " << c[i] << "\n";
+			//phreeqc_rm.OutputMessage(strm.str());
+			phreeqc_rm.ScreenMessage(strm.str()); // prints the message on the screen
+		}
+
+// working with species
+		UG_LOG("II. working with species\n");
+		//UG_LOG("1. Run phreeqc_rm.InitialPhreeqc2Module()\n");
+		//status = phreeqc_rm.InitialPhreeqc2Module(ic1);
+		UG_LOG("1. Run phreeqc_rm.SetSelectedOutputOn(true), phreeqc_rm.SetSpeciesSaveOn(true)\n");
+		status = phreeqc_rm.SetSelectedOutputOn(true);
+		status = phreeqc_rm.SetSpeciesSaveOn(true);
+		UG_LOG("2. Run phreeqc_rm.FindComponents()\n");
+		ncomps = phreeqc_rm.FindComponents();
+		int nspecies = phreeqc_rm.GetSpeciesCount();
+		const std::vector<std::string> &species = phreeqc_rm.GetSpeciesNames();
+		std::vector<double> cs;
+		phreeqc_rm.RunCells();
+		phreeqc_rm.GetSpeciesConcentrations(cs);
+		UG_LOG("\nnumber of aqueous species: "<< nspecies << "\n");
+		for (int i = 0; i < nspecies; i++)
+		{
+			std::ostringstream strm;
+			strm.width(10);
+			strm << species[i] << "    " << cs[i] << "\n";
+			//phreeqc_rm.OutputMessage(strm.str());
+			phreeqc_rm.ScreenMessage(strm.str()); // prints the message on the screen
+		}
+
+		/*
+// one issue is that the surface species are not among the species. we have to obtain
+//their values with getselectedoutput function. This is the way it works.
+		status = phreeqc_rm.SetCurrentSelectedOutputUserNumber(1); //SELECTED_OUTPUT user number
+		std::vector<double> so;
+		int col = phreeqc_rm.GetSelectedOutputColumnCount();
+		status = phreeqc_rm.GetSelectedOutput(so);
+		std::vector<std::string> headings;
+		headings.resize(col);
+		std::cerr << "     Selected output: " << "\n";
+		for (int j = 0; j < col; j++)
+		{
+			status = phreeqc_rm.GetSelectedOutputHeading(j, headings[j]);
+			std::cerr << "          " << j << " " << headings[j] << ": " << so[j] << "\n";
+		}
+
+// Now I'm going to plot the surface charge changes versus sulfate concentration
+		status = phreeqc_rm.SetSpeciesSaveOn(false);
+		double t=0;
+		int n_point=10;
+		std::vector<double> s_charge;
+		s_charge.resize(n_point, -1);
+		for (int i=0; i<n_point; i++)
+		{
+			t+=0.1;
+			phreeqc_rm.SetTime(t);
+			phreeqc_rm.SetTimeStep(0.0);
+			c[9]+=0.000005; // sulfur concentration
+			phreeqc_rm.SetConcentrations(c);
+			phreeqc_rm.RunCells();
+			status = phreeqc_rm.GetSelectedOutput(so);
+			s_charge[i]=so[0]/(so[0]+so[1]+so[2]); //sum of surface charge
+			UG_LOG(s_charge[i] << "\n");
+//        for (int j = 0; j < col; j++)
+//        {
+//          status = phreeqc_rm.GetSelectedOutputHeading(j, headings[j]);
+//          std::cerr << "          " << j << " " << headings[j] << ": " << so[j] << "\n";
+//        }
+
+		}
+
+		for (int i = 0; i < ncomps; i++)
+		{
+			std::ostringstream strm;
+			strm.width(10);
+			strm << components[i] << "    " << c[i] << "\n";
+			//phreeqc_rm.OutputMessage(strm.str());
+			phreeqc_rm.ScreenMessage(strm.str()); // prints the message on the screen
+		}
+		 */
+#else
+		UG_LOG("********************************************************************************\n");
+		UG_LOG("*** NOTE: Method UG4PhreeqC:run_phreeqcrm_standalone() currently does        ***\n");
+		UG_LOG("*** nothing. You have to download and install PhreeqcRM in order to use it.  ***\n");
+		UG_LOG("*** Also one has to define the macro _USE_PHREEQCRM_ (top of this file) to   ***\n");
+		UG_LOG("*** activate this method.                                                    ***\n");
+		UG_LOG("********************************************************************************\n");
+#endif
+		
+		return 0;
 	}
 
 // Some helper methods	
@@ -1138,6 +1379,7 @@ public:
 		// get world dimension
 		m_dim = spGridFct->dim;
 		
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
 		gnuplot_outfilename(filename, m_GnuplotFileBasename, 0, step);
@@ -1158,6 +1400,7 @@ public:
 			fprintf(file, "  '%s'\t\t", m_vAllCompNames[cc].c_str());
 		}
 		fprintf(file, "\n");
+#endif
 
 		size_t fct;
 		bool bUseP1Interpolation = false;
@@ -1228,7 +1471,9 @@ public:
 		std::vector<size_t> numVerticesPerSubset(m_ssGrp.size());
 
 		UG_LOG("\n8.\n Set initial and inflow values (by copying inflow values on subset 'Inflow', and initial values to the vertices of all other subsets):\n");
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		UG_LOG(" init_phreeqc: Write current solution data to file '" << filename.c_str() << "' ...");
+#endif
 		for (size_t i = 0; i < m_ssGrp.size(); ++i)
 		{
 			//	get subset index
@@ -1237,7 +1482,9 @@ public:
 //			if(!spGridFct->is_def_in_subset(fct, si)) continue;
 
 			UG_LOG(" Subset '" << m_ssGrp.name(si) << "' (index: " << si << ") -");
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 			fprintf(file, "# Subset %s (index %4d):\n", m_ssGrp.name(si), si);
+#endif
 		
 			// Choose the map for setting inflow and initial values resp.
 			if (strncmp(m_ssGrp.name(si), "Inflowxx", 6) == 0) {
@@ -1260,8 +1507,10 @@ public:
 
 				//	print global position
 				position_type glob_pos = aaPos[vrt];
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 				for (int ii = 0; ii < m_dim; ++ii)
 					fprintf(file, "%9g \t", glob_pos[ii]);
+#endif
 				numVerticesPerSubset[si]++;
 
 				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) /* && (glob_pos[0] == -6.0)*/ ) { // TMP
@@ -1287,7 +1536,9 @@ public:
 						// ... and assign it to the ug4 dof ...
 						DoFRef(*spGridFct, ind[i]) = val;
 						// ... then print it into file
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 						fprintf(file, "%10g \t", val);
+#endif
 						// ... and also to the shell / log file - TMP
 						if ( (m_verbosity > 9) && (glob_pos[1] == 0.01) ) { // TMP
 							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
@@ -1295,13 +1546,18 @@ public:
 	
 					}
 				} // loop over all components - END
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 				fprintf(file, "\n");
+#endif
 
 				// 9. Create DUMP string and execute it, store DUMP string for current vertex
 				make_dump_string(m_DumpString, 1, 0, false); // 1st int: cell index, 2nd int: step; boolean: iff dump to file!
 				if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
-					UG_LOG("init_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString());
-					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
+					UG_LOG("\ninit_phreeqc: PhreeqC error when executing 'm_IPHreeqc.RunString(m_DumpString.c_str())'");
+					UG_LOG(" for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << m_ssGrp.name(si) << " (index " << si << "))\n");
+					UG_LOG("PhreeqC error message: " << m_IPHreeqc.GetErrorString());
+					UG_LOG("\n# Content of 'm_aaDumpStr[vrt].c_str()':\n");
+					UG_LOG(m_aaDumpStr[vrt].c_str());
 					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 				}
 				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
@@ -1325,7 +1581,9 @@ public:
 				UG_LOG("\t Subset" << std::setw(12) << m_ssGrp.name(m_ssGrp[ss]) << "' (index: " << m_ssGrp[ss] << "): " << std::setw(6) << numVerticesPerSubset[m_ssGrp[ss]] << "\n");
 		}
 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		fclose(file);
+#endif
 		UG_LOG("Initialization done!\n");
 
 	} // End of init_phreeqc (former: init_phreeqc_ug4())
@@ -1344,6 +1602,7 @@ public:
 			UG_LOG("call_phreeqc: do reactions after time step " << step << " \n");
 		}
 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
 		gnuplot_outfilename(filename, m_GnuplotFileBasename, 0, step);
@@ -1364,7 +1623,7 @@ public:
 			fprintf(file, "  '%s'\t\t", m_vAllCompNames[cc].c_str());
 		}
 		fprintf(file, "\n");
-
+#endif
 		//size_t fct;
 
 //	domain type and position_type
@@ -1383,7 +1642,9 @@ public:
 		// loop subsets, for each subset loop vertices, for each vertex loop dofs
 		std::vector<size_t> numVerticesPerSubset(m_ssGrp.size());
 		 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		UG_LOG(" call_phreeqc: Write current solution data to file '" << filename.c_str() << "' ...");
+#endif
 		for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
 		{
 			//	get subset index
@@ -1391,7 +1652,9 @@ public:
 			//	skip if function is not defined in subset
 //			if(!spGridFct->is_def_in_subset(fct, si)) continue;
 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 			fprintf(file, "# Subset %s (index: %4d):\n", m_ssGrp.name(si), si);
+#endif
 
 			// 	iterate over all elements (which are actually vertices here ...)
 			iterEnd = spGridFct->template end<Vertex>(si);
@@ -1406,8 +1669,10 @@ public:
 
 				//	print global position
 				position_type glob_pos = aaPos[vrt];
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 				for (int ii = 0; ii < m_dim; ++ii)
 					fprintf(file, "%9g \t", glob_pos[ii]);
+#endif
 				numVerticesPerSubset[si]++;
 				
 				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) && (glob_pos[0] == -6.0) ) { // TMP
@@ -1419,8 +1684,11 @@ public:
 				// 1.   Transfer solution data ug4 ==> PhreeqC:
 				// 1.1 get and execute dump string of vertex (stored as attachment)
 				if (m_IPHreeqc.RunString(m_aaDumpStr[vrt].c_str()) != 0) {
-					UG_LOG("call_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString());
-					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
+					UG_LOG("\ncall_phreeqc: PhreeqC error when executing 'm_IPHreeqc.RunString(m_DumpString.c_str())'");
+					UG_LOG(" for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << m_ssGrp.name(si) << " (index " << si << "))\n");
+					UG_LOG("PhreeqC error message: " << m_IPHreeqc.GetErrorString());
+					UG_LOG("\n# Content of 'm_aaDumpStr[vrt].c_str()' (stored as attachment):\n");
+					UG_LOG(m_aaDumpStr[vrt].c_str());
 					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 				}
 
@@ -1461,8 +1729,13 @@ public:
 				//     to set SOLUTION of our "working" cell (running SOLUTION_MODIFY
 				//     actually belongs to the transfer ug4 ==> PhreeqC)
 				if (m_IPHreeqc.RunString(modify_and_run_str.c_str()) != 0) {
-					UG_LOG("call_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString());
-					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
+					UG_LOG("\ncall_phreeqc: PhreeqC error when executing 'm_IPHreeqc.RunString(modify_and_run_str.c_str())'");
+					UG_LOG(" for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << m_ssGrp.name(si) << " (index " << si << "))\n");
+					UG_LOG("PhreeqC error message: " << m_IPHreeqc.GetErrorString());
+					UG_LOG("\n# Content of 'm_aaDumpStr[vrt].c_str()' (cell content of previous time step):\n");
+					UG_LOG(m_aaDumpStr[vrt].c_str());
+					UG_LOG("\n# Content of 'modify_and_run_str' (components after transport):\n");
+					UG_LOG(modify_and_run_str);
 					UG_THROW("Error executing 'RunString(\"SOLUTION_MODIFY ... RUN_CELLS; -cells 1\")'!\n");
 				}
 		
@@ -1491,20 +1764,27 @@ public:
 						//	set value ...
 						DoFRef(*spGridFct, ind[i]) = val;
 						// ... and print it to file
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 						fprintf(file, "%10g \t", val);
+#endif
 						// ... and also to shell / log file - TMP
 						if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) && (glob_pos[0] == -6.0) ) { // TMP
 							 UG_LOG("\t" << m_vAllCompNames[cc] << " :\t" << std::scientific << val << " (via iterating over cmp names)\n");// TMP
 						} // TMP
 					}
 				} // 2nd loop over all components - END
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 				fprintf(file, "\n");
+#endif
 
 				// 3.3 Update dump string (and store it back into attachment),
 				//      i.e. store new PhreeqC cell content into it, for next time step:
 				if (m_IPHreeqc.RunString(m_DumpString.c_str()) != 0) {
-					UG_LOG("call_phreeqc: PhreeqC error '" << m_IPHreeqc.GetErrorString());
-					UG_LOG("' for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << si << ")  - ");
+					UG_LOG("\ncall_phreeqc: PhreeqC error when executing 'm_IPHreeqc.RunString(m_DumpString.c_str())' (update dump string)");
+					UG_LOG(" for vertex at pos [" << glob_pos[0] << ", " << glob_pos[1] << "] (subset " << m_ssGrp.name(si) << " (index " << si << "))\n");
+					UG_LOG("PhreeqC error message: " << m_IPHreeqc.GetErrorString());
+					UG_LOG("\n# Content of 'm_aaDumpStr[vrt].c_str()':\n");
+					UG_LOG(m_aaDumpStr[vrt].c_str());
 					UG_THROW("Error executing 'RunString(\"DUMP ...\")'!\n");
 				}
 				m_aaDumpStr[vrt] = m_IPHreeqc.GetDumpString();
@@ -1533,7 +1813,9 @@ public:
 				UG_LOG("\t Subset" << std::setw(12) << m_ssGrp.name(m_ssGrp[ss]) << "' (index: " << m_ssGrp[ss] << "): " << std::setw(6) << numVerticesPerSubset[m_ssGrp[ss]] << "\n");
 		}
 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		fclose(file);
+#endif
 		UG_LOG(" done!\n");
 
 	} // End of call_phreeqc()
@@ -1552,6 +1834,7 @@ public:
 			UG_LOG("call_print: do reactions after time step " << step << " \n");
 		}
 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		// Create output filename - for output in "Gnuplot" format
 		std::string filename;
 		gnuplot_outfilename(filename, m_GnuplotFileBasename, 0, step);
@@ -1572,8 +1855,7 @@ public:
 			fprintf(file, "  '%s'\t\t", m_vAllCompNames[cc].c_str());
 		}
 		fprintf(file, "\n");
-
-		//size_t fct;
+#endif
 
 //	domain type and position_type
 		typedef typename TGridFunction::domain_type domain_type;
@@ -1591,7 +1873,9 @@ public:
 		// loop subsets, for each subset loop vertices, for each vertex loop dofs
 		std::vector<size_t> numVerticesPerSubset(m_ssGrp.size());
 		 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		UG_LOG(" call_print: Write current solution data to file '" << filename.c_str() << "' ...");
+#endif
 		for (size_t ss = 0; ss < m_ssGrp.size(); ++ss)
 		{
 			//	get subset index
@@ -1599,7 +1883,9 @@ public:
 			//	skip if function is not defined in subset
 //			if(!spGridFct->is_def_in_subset(fct, si)) continue;
 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 			fprintf(file, "# Subset %s (index: %4d):\n", m_ssGrp.name(si), si);
+#endif
 
 			// 	iterate over all elements (which are actually vertices here ...)
 			iterEnd = spGridFct->template end<Vertex>(si);
@@ -1612,8 +1898,10 @@ public:
 
 				//	print global position
 				position_type glob_pos = aaPos[vrt];
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 				for (int ii = 0; ii < m_dim; ++ii)
 					fprintf(file, "%9g \t", glob_pos[ii]);
+#endif
 				numVerticesPerSubset[si]++;
 				
 				if ( (m_verbosity > 4) && (glob_pos[1] == m_evalpoint[1]/*0.01*/) /*&& (glob_pos[0] == -6.0)*/ ) { // TMP
@@ -1654,7 +1942,9 @@ public:
 				UG_LOG("\t Subset" << std::setw(12) << m_ssGrp.name(m_ssGrp[ss]) << "' (index: " << m_ssGrp[ss] << "): " << std::setw(6) << numVerticesPerSubset[m_ssGrp[ss]] << "\n");
 		}
 
+#ifdef _WRITE_GNUPLOT_FILE_PER_TIMESTEP_
 		fclose(file);
+#endif
 		UG_LOG(" done!\n");
 
 	} // End of call_print()
@@ -1677,22 +1967,42 @@ public:
 		// Or a function to get domain info at least, maybe UGXFileInfo::parse_file() in file_io_ugx.cpp
 		// E.g. for "Example 11" column with 40 cells/vertices:
 
+		number x_l;
+		number x_r;
+		number y_m;
+		size_t nXElems_0;
+		int    numRefs;
+
 		// grids/channel_0.08x0.02_20-quads.ugx (Example 11):
-		/*
-		number x_l       =   0.0;
-		number x_r       =   0.08;
-		number y_m       =   0.001;
-		size_t nXElems_0 =  20;
-		int    numRefs   =   1;
-		*/
+		x_l       =   0.0;
+		x_r       =   0.08;
+		y_m       =   0.001;
+		nXElems_0 =  20;
+		numRefs   =   1;
 
 		// grids/channel_20x5_20-quads_normalized.ugx (Weimar Simplest; 03023017):
-		number x_l       = -10.0;
-		number x_r       = +10.0;
-		number y_m       =   0.0;
-		size_t nXElems_0 =  10;
-		int numRefs      =   2;
+		x_l       = -10.0;
+		x_r       = +10.0;
+		y_m       =   0.0;
+		nXElems_0 =  10;
+		numRefs   =   2;
 
+		// grids/phreeqc_weimar_quasi1D.ugx (Weimar Simplest; 12022017):
+		x_l       =   0.0;
+		x_r       = +20.0;
+		y_m       =   0.25;
+		nXElems_0 =  64;
+		numRefs   =   0;
+
+		// grids/phreeqc_weimar_quasi1D_Triangle.ugx (Weimar Simplest; 14022017) - 256 triangles in total; 32 "rectangular boxes" in x direction, nodes not at a straight line :
+		/*
+		x_l       =   0.0;
+		x_r       = +20.0;
+		y_m       =   0.5;
+		nXElems_0 =  32;
+		numRefs   =   0;
+		*/
+		
 		size_t nVerticesInXDir = nXElems_0 * (1 << numRefs) + 1; // Example 11: 41      for 1 ref; Weimar Simplest: 11 vertices for 0, 21 vertices for 1, 41    for 2 refs 
 		number Delta_x = (x_r - x_l) / (nVerticesInXDir - 1);    // Example 11: 0.002 m for 1 ref; Weimar Simplest:   2 m       for 0,  1 m        for 1, 0.5 m for 2 refs
 		
@@ -1707,7 +2017,7 @@ public:
 		std::vector<DoFIndex> ind;
 		typename TGridFunction::template dim_traits<0>::const_iterator iterEnd, iter;
 
-		MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
+		//MapOfNumber *conc_for_cell_map = &m_vMapOfAllCompValues[1];
 		
 		// Find vertices along a line through the ("Example 11") column (of 40 cells/vertices),
 		std::vector<Vertex*> vVertexList(nVerticesInXDir, NULL);
