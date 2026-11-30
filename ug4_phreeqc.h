@@ -178,6 +178,8 @@ Unclear:
 #include "lib_disc/spatial_disc/user_data/const_user_data.h"
 #include "lib_disc/reference_element/reference_mapping.h"
 
+#include "common/math/math_vector_matrix/math_vector_functions.h"
+
 namespace ug{
 
 
@@ -1949,10 +1951,13 @@ public:
 
 	} // End of call_print()
 	
+	
 	////////////////////////////////////////////////////////////////////////////
 	// A simple advection algorithm - advect by shifting content of each cell
 	// one cell to the right - only along the center line of the column!
 	////////////////////////////////////////////////////////////////////////////
+	
+	/*
 	int ug4_advection_step(TGridFunction* spGridFct,
 						  const char* subsets,
 						  size_t step,
@@ -1995,13 +2000,13 @@ public:
 		numRefs   =   0;
 
 		// grids/phreeqc_weimar_quasi1D_Triangle.ugx (Weimar Simplest; 14022017) - 256 triangles in total; 32 "rectangular boxes" in x direction, nodes not at a straight line :
-		/*
-		x_l       =   0.0;
-		x_r       = +20.0;
-		y_m       =   0.5;
-		nXElems_0 =  32;
-		numRefs   =   0;
-		*/
+		
+		//x_l       =   0.0;
+		//x_r       = +20.0;
+		//y_m       =   0.5;
+		//nXElems_0 =  32;
+		//numRefs   =   0;
+	
 		
 		size_t nVerticesInXDir = nXElems_0 * (1 << numRefs) + 1; // Example 11: 41      for 1 ref; Weimar Simplest: 11 vertices for 0, 21 vertices for 1, 41    for 2 refs 
 		number Delta_x = (x_r - x_l) / (nVerticesInXDir - 1);    // Example 11: 0.002 m for 1 ref; Weimar Simplest:   2 m       for 0,  1 m        for 1, 0.5 m for 2 refs
@@ -2100,6 +2105,7 @@ public:
 
 		return 0;
 	} // End of ug4_advection_step()
+	 */
 	
 //private:
 //protected:

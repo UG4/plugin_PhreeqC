@@ -59,8 +59,8 @@ set(SOURCES	phreeqc_plugin.cpp s1t_phreeqc.h ug4_phreeqc.h)
 # PhreeqcRM:
 # ftp://brrftp.cr.usgs.gov/pub/charlton/phreeqcrm/phreeqcrm-3.3.10-12220.tar.gz
 
-set( IPHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc-3.3.5-10806)
-set(PHREEQCRM_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/phreeqcrm-3.3.10-12220)
+set( IPHREEQC_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/iphreeqc)
+set(PHREEQCRM_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/phreeqcrm)
 
 ################################################################################
 # TODO:
@@ -77,10 +77,10 @@ set(PHREEQCRM_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/phreeqcrm-3.3.10
 #endif(PHREEQC_PATH)
 ################################################################################
 
-message(STATUS "    ###### Begin of CMakeLists.txt for PhreeqC plugin: ################################################")
-message(STATUS "    INFO:          'UG_ROOT_PATH'  = '${UG_ROOT_PATH}'      (TMP)")
-message(STATUS "    INFO:    'IPHREEQC_ROOT_PATH'  = '${IPHREEQC_ROOT_PATH}' (TMP)")
-message(STATUS "    INFO:   'PHREEQCRM_ROOT_PATH'  = '${PHREEQCRM_ROOT_PATH}' (TMP)")
+message(STATUS "###### Begin of CMakeLists.txt for PhreeqC plugin: ################################################")
+message(STATUS "    INFO: 'UG_ROOT_PATH'  = '${UG_ROOT_PATH}'      (TMP)")
+message(STATUS "    INFO: 'IPHREEQC_ROOT_PATH'  = '${IPHREEQC_ROOT_PATH}' (TMP)")
+message(STATUS "    INFO: 'PHREEQCRM_ROOT_PATH'  = '${PHREEQCRM_ROOT_PATH}' (TMP)")
 
 if(DEBUG)
 	set( IPHREEQC_LIB_BASENAME  IPhreeqcd) # base name of IPhreeqc lib if built with CMAKE_BUILD_TYPE = 'Debug'
@@ -106,33 +106,43 @@ if (STATIC_BUILD)
 	ENDIF(WIN32)
 endif(STATIC_BUILD)
 #MESSAGE(STATUS "    INFO: CMAKE_FIND_LIBRARY_SUFFIXES after  resetting: " ${CMAKE_FIND_LIBRARY_SUFFIXES} )
-	
+
+
+add_subdirectory(externals/iphreeqc)
+get_target_property(IPHREEQC_VERSION IPhreeqc VERSION)
+get_target_property(IPHREEQC_SOVERSION IPhreeqc SOVERSION)
+get_target_property(IPHREEQC_OUTPUT_NAME IPhreeqc OUTPUT_NAME)
+
+message(STATUS "IPhreeqc VERSION: ${IPHREEQC_VERSION}")
+message(STATUS "IPhreeqc SOVERSION: ${IPHREEQC_SOVERSION}")
+message(STATUS "IPhreeqc OUTPUT_NAME: ${IPHREEQC_OUTPUT_NAME}")
+#add_subdirectory(externals/phreeqcrm)
 ################################################################################
 # Find library for IPhreeqC:
-find_library(IPHREEQC_LIB NAMES ${IPHREEQC_LIB_BASENAME} PATHS ${IPHREEQC_ROOT_PATH}/build/)
+#find_library(IPHREEQC_LIB NAMES ${IPHREEQC_LIB_BASENAME} PATHS ${IPHREEQC_ROOT_PATH}/build/)
 
-if(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
-	message(FATAL_ERROR "    ERROR in PhreeqC CMakeLists.txt: Couldn't find an IPhreeqC library in the specified path.")
-else(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
-	message(STATUS "    INFO: 'IPHREEQC_LIB'  found at : '${IPHREEQC_LIB}'       (by 'find_library()')")
-endif(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
+#if(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
+#	message(FATAL_ERROR "    ERROR in PhreeqC CMakeLists.txt: Couldn't find an IPhreeqC library in the specified path.")
+#else(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
+#	message(STATUS "    INFO: 'IPHREEQC_LIB'  found at : '${IPHREEQC_LIB}'       (by 'find_library()')")
+#endif(${IPHREEQC_LIB} STREQUAL "IPHREEQC_LIB-NOTFOUND")
 
 # ================================================================================
 # Find library for PhreeqcRM:
-find_library(PHREEQCRM_LIB NAMES ${PHREEQCRM_LIB_BASENAME} PATHS ${PHREEQCRM_ROOT_PATH}/build/)
+#find_library(PHREEQCRM_LIB NAMES ${PHREEQCRM_LIB_BASENAME} PATHS ${PHREEQCRM_ROOT_PATH}/build/)
 
-if(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
-	message(WARNING "    WARNING in PhreeqC CMakeLists.txt: Couldn't find an PhreeqcRM library in the specified path.") # currently only a warning.
-else(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
-	message(STATUS "    INFO: 'PHREEQCRM_LIB' found at : '${PHREEQCRM_LIB}'       (by 'find_library()')")
-endif(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+#if(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+#	message(WARNING "    WARNING in PhreeqC CMakeLists.txt: Couldn't find an PhreeqcRM library in the specified path.") # currently only a warning.
+#else(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
+#	message(STATUS "    INFO: 'PHREEQCRM_LIB' found at : '${PHREEQCRM_LIB}'       (by 'find_library()')")
+#endif(${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
 
-message(STATUS "    ###### End   of CMakeLists.txt for PhreeqC plugin: ################################################")
+
 
 ################################################################################
 # The code below doesn't have to be changed (usually)
 ################################################################################
-cmake_minimum_required(VERSION 2.6)
+cmake_minimum_required(VERSION 3.6)
 
 project(UG_PLUGIN_${pluginName})
 
@@ -143,7 +153,7 @@ if(buildEmbeddedPlugins)
 	message(STATUS "    INFO: 'buildEmbeddedPlugins' is true (TMP)")
 	# add the sources to ug4's sources
 	ExportSources(${CMAKE_CURRENT_SOURCE_DIR} ${SOURCES})
-	ExportDependencies(${IPHREEQC_LIB})
+	# ExportDependencies(${IPHREEQC_LIB})
 	if(NOT ${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
 	       ExportDependencies(${PHREEQCRM_LIB})
 	endif(NOT ${PHREEQCRM_LIB} STREQUAL "PHREEQCRM_LIB-NOTFOUND")
@@ -154,22 +164,17 @@ if(buildEmbeddedPlugins)
 		       ${PHREEQCRM_ROOT_PATH}/src #                                  # for PhreeqcRM.h ("main" header file of PhreeqcRM lib)
 		       ${PHREEQCRM_ROOT_PATH}/src/IPhreeqcPhast/IPhreeqc/phreeqcpp/) # for NameDouble.h (and maybe further header files inside that path (NameDouble.h was the first not found))
 else(buildEmbeddedPlugins)
-#	message(STATUS "    INFO: 'buildEmbeddedPlugins' is false (TMP)")
 	# create a shared library from the sources and link it against ug4.
+	message(STATUS "Creating PhreeqC: ${pluginName}")
 	add_library(${pluginName} SHARED ${SOURCES})
-
-#	get_property(inc_dirs DIRECTORY PROPERTY INCLUDE_DIRECTORIES)
-#	message(STATUS "    INFO: Before executing 'include_directories()': 'INCLUDE_DIRECTORIES' = '${inc_dirs}'; TMP)")
 	include_directories(${IPHREEQC_ROOT_PATH}/src
 		            ${IPHREEQC_ROOT_PATH}/src/phreeqcpp/common
 			    ${IPHREEQC_ROOT_PATH}/src/phreeqcpp/PhreeqcKeywords)
-#	get_property(inc_dirs DIRECTORY PROPERTY INCLUDE_DIRECTORIES)
-#	message(STATUS "    INFO: After  executing 'include_directories()': 'INCLUDE_DIRECTORIES' = '${inc_dirs}'; TMP)")
 
-#	message(STATUS "    INFO: Before setting   'linkLibraries': 'linkLibraries' = '${linkLibraries}' (TMP)")
-	set(linkLibraries ${linkLibraries} ${IPHREEQC_LIB})
-#	message(STATUS "    INFO: After  setting   'linkLibraries': 'linkLibraries' = '${linkLibraries}' (TMP)")
-
+	# set(linkLibraries ${linkLibraries} ${IPHREEQC_LIB})
 	target_link_libraries (${pluginName} ug4)
-	target_link_libraries (${pluginName} ${IPHREEQC_LIB})
+	target_link_libraries (${pluginName} IPhreeqc)
+	set_target_properties(${pluginName} PROPERTIES INSTALL_RPATH "$ORIGIN/../../lib/")
 endif(buildEmbeddedPlugins)
+
+message(STATUS "###### End   of CMakeLists.txt for PhreeqC plugin: ################################################")
