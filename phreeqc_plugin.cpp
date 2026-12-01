@@ -195,41 +195,18 @@ template <typename TDomain, typename TAlgebra>
 static void DomainAlgebra(Registry& reg, string grp)
 {
 //	useful defines
-	string domAlgSuffix = GetDomainAlgebraSuffix<TDomain,TAlgebra>();
+	string suffix = GetDomainAlgebraSuffix<TDomain,TAlgebra>();
 	string tag = GetDomainAlgebraTag<TDomain,TAlgebra>();
-	//static const int dim = TDomain::dim;
-	string dimSuffix = GetDimensionSuffix<TDomain::dim>();
 
 //	typedefs
 	typedef ug::GridFunction<TDomain, TAlgebra> TFct;
 	//typedef typename TAlgebra::vector_type vector_type;
 
-// 	S1TPhreeqC
-	{
-		typedef S1TPhreeqC<TAlgebra> T;
-		string name = string("S1TPhreeqC").append(dimSuffix).append(domAlgSuffix);
-		reg.add_class_<T>(name, grp, "S1TPhreeqC")
-			.add_constructor()
-			.add_method("set_phreeqc_database",  &T::set_phreeqc_database)
-			.add_method("set_phreeqc_inputfile", &T::set_phreeqc_inputfile)
-			.add_method("set_phreeqc_outputfile",&T::set_phreeqc_outputfile)
-			.add_method("set_phreeqc_outputfile_on",&T::set_phreeqc_outputfile_on)
-			.add_method("solve_example",         &T::solve_example)
-			.add_method("run_phreeqc_standalone",&T::run_phreeqc_standalone)
-			.add_method("set_verbosity",         &T::set_verbosity)
-			.add_method("set_evalpoint",         &T::set_evalpoint)
-			.add_method("phreeqc_problem_setup", &T::phreeqc_problem_setup)
-			.add_method("init_phreeqc",          &T::init_phreeqc)
-			.add_method("s1t_advection_step",    &T::s1t_advection_step)
-			.add_method("print_outflow",         &T::print_outflow)
-			.set_construct_as_smart_pointer(true);
-		reg.add_class_to_group(name, "S1TPhreeqC", tag);
-	}
 
 // 	UG4PhreeqC
 	{
 		typedef UG4PhreeqC<TAlgebra, TFct> T;
-		string name2 = string("UG4PhreeqC").append(dimSuffix).append(domAlgSuffix);
+		string name2 = string("UG4PhreeqC").append(suffix);
 		reg.add_class_<T>(name2, grp, "UG4PhreeqC")
 			.add_constructor()
 			.add_method("set_phreeqc_database",  &T::set_phreeqc_database)
@@ -303,6 +280,28 @@ static void Algebra(Registry& reg, string grp)
 	string suffix = GetAlgebraSuffix<TAlgebra>();
 	string tag = GetAlgebraTag<TAlgebra>();
 
+	// 	S1TPhreeqC
+	{
+		typedef S1TPhreeqC<TAlgebra> T;
+		
+		string name = string("S1TPhreeqC").append(suffix);
+		reg.add_class_<T>(name, grp, "S1TPhreeqC")
+			.add_constructor()
+			.add_method("set_phreeqc_database",  &T::set_phreeqc_database)
+			.add_method("set_phreeqc_inputfile", &T::set_phreeqc_inputfile)
+			.add_method("set_phreeqc_outputfile",&T::set_phreeqc_outputfile)
+			.add_method("set_phreeqc_outputfile_on",&T::set_phreeqc_outputfile_on)
+			.add_method("solve_example",         &T::solve_example)
+			.add_method("run_phreeqc_standalone",&T::run_phreeqc_standalone)
+			.add_method("set_verbosity",         &T::set_verbosity)
+			.add_method("set_evalpoint",         &T::set_evalpoint)
+			.add_method("phreeqc_problem_setup", &T::phreeqc_problem_setup)
+			.add_method("init_phreeqc",          &T::init_phreeqc)
+			.add_method("s1t_advection_step",    &T::s1t_advection_step)
+			.add_method("print_outflow",         &T::print_outflow)
+			.set_construct_as_smart_pointer(true);
+		reg.add_class_to_group(name, "S1TPhreeqC", tag);
+	}
 }
 
 /**
@@ -341,8 +340,8 @@ InitUGPlugin_PhreeqC(Registry* reg, string grp)
 
 	try{
 		RegisterCommon<Functionality>(*reg,grp);
-		RegisterDimensionDependent<Functionality>(*reg,grp);
-		RegisterDomainDependent<Functionality>(*reg,grp);
+		// RegisterDimensionDependent<Functionality>(*reg,grp);
+		// RegisterDomainDependent<Functionality>(*reg,grp);
 		RegisterAlgebraDependent<Functionality>(*reg,grp);
 		RegisterDomainAlgebraDependent<Functionality>(*reg,grp);
 	}
