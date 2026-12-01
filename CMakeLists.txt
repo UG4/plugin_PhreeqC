@@ -77,10 +77,10 @@ set(PHREEQCRM_ROOT_PATH ${UG_ROOT_PATH}/${pluginPath}/externals/phreeqcrm)
 #endif(PHREEQC_PATH)
 ################################################################################
 
-message(STATUS "###### Begin of CMakeLists.txt for PhreeqC plugin: ################################################")
-message(STATUS "    INFO: 'UG_ROOT_PATH'  = '${UG_ROOT_PATH}'      (TMP)")
-message(STATUS "    INFO: 'IPHREEQC_ROOT_PATH'  = '${IPHREEQC_ROOT_PATH}' (TMP)")
-message(STATUS "    INFO: 'PHREEQCRM_ROOT_PATH'  = '${PHREEQCRM_ROOT_PATH}' (TMP)")
+message(STATUS "# PhreeqC - BEGIN ################################################")
+# message(STATUS "    INFO: 'UG_ROOT_PATH'  = '${UG_ROOT_PATH}'      (TMP)")
+#message(STATUS "    INFO: 'IPHREEQC_ROOT_PATH'  = '${IPHREEQC_ROOT_PATH}' (TMP)")
+# message(STATUS "    INFO: 'PHREEQCRM_ROOT_PATH'  = '${PHREEQCRM_ROOT_PATH}' (TMP)")
 
 if(DEBUG)
 	set( IPHREEQC_LIB_BASENAME  IPhreeqcd) # base name of IPhreeqc lib if built with CMAKE_BUILD_TYPE = 'Debug'
@@ -89,8 +89,8 @@ else(DEBUG)
 	set( IPHREEQC_LIB_BASENAME  IPhreeqc)  # base name of IPhreeqc lib if built with CMAKE_BUILD_TYPE = ''
 	set(PHREEQCRM_LIB_BASENAME PhreeqcRM)  # base name of PhreeqcRM lib if built with CMAKE_BUILD_TYPE = 'Debug'
 endif(DEBUG)
-message(STATUS "    INFO: 'IPHREEQC_LIB_BASENAME'  = '${IPHREEQC_LIB_BASENAME}' - TMP)")
-message(STATUS "    INFO: 'PHREEQCRM_LIB_BASENAME' = '${PHREEQCRM_LIB_BASENAME}' - TMP)")
+#message(STATUS "    INFO: 'IPHREEQC_LIB_BASENAME'  = '${IPHREEQC_LIB_BASENAME}' - TMP)")
+# message(STATUS "    INFO: 'PHREEQCRM_LIB_BASENAME' = '${PHREEQCRM_LIB_BASENAME}' - TMP)")
 
 #MESSAGE(STATUS "    INFO: CMAKE_FIND_LIBRARY_SUFFIXES before resetting: " ${CMAKE_FIND_LIBRARY_SUFFIXES} )
 if (STATIC_BUILD)
@@ -108,10 +108,12 @@ endif(STATIC_BUILD)
 #MESSAGE(STATUS "    INFO: CMAKE_FIND_LIBRARY_SUFFIXES after  resetting: " ${CMAKE_FIND_LIBRARY_SUFFIXES} )
 
 
+# Build static library has (with posititon independent code).
 add_subdirectory(externals/iphreeqc)
 get_target_property(IPHREEQC_VERSION IPhreeqc VERSION)
 get_target_property(IPHREEQC_SOVERSION IPhreeqc SOVERSION)
 get_target_property(IPHREEQC_OUTPUT_NAME IPhreeqc OUTPUT_NAME)
+set_property(TARGET IPhreeqc PROPERTY POSITION_INDEPENDENT_CODE ON)
 
 message(STATUS "IPhreeqc VERSION: ${IPHREEQC_VERSION}")
 message(STATUS "IPhreeqc SOVERSION: ${IPHREEQC_SOVERSION}")
@@ -177,4 +179,4 @@ else(buildEmbeddedPlugins)
 	set_target_properties(${pluginName} PROPERTIES INSTALL_RPATH "$ORIGIN/../../lib/")
 endif(buildEmbeddedPlugins)
 
-message(STATUS "###### End   of CMakeLists.txt for PhreeqC plugin: ################################################")
+message(STATUS "# PhreeqC - END ################################################")
