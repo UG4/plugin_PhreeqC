@@ -1,6 +1,6 @@
 [submodule "externals/phreeqcrm"]
 	path = externals/phreeqcrm
-	url = git@github.com:phreeqc-dev/phreeqcrm.git
+	url = https://github.com/phreeqc-dev/phreeqcrm.git
 [submodule "externals/iphreeqc"]
 	path = externals/iphreeqc
 	url = https://github.com/phreeqc-dev/iphreeqc.git
