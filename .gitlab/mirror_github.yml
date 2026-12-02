@@ -16,5 +16,5 @@ mirror_to_github:
     #  echo "Safety check passed: master and main have unrelated histories."
 
     # Now go ahead and push!
-    - git remote add github "https://oauth2:${GITHUB_TOKEN}@github.com/UG4/app_d3f.git"
-    - git push github HEAD:main
+    - git remote add github "https://oauth2:${GITHUB_TOKEN}@github.com/UG4/plugin_PhreeqC.git"
+    - git push github HEAD:master
