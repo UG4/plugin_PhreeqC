@@ -4,7 +4,7 @@ mirror_to_github:
     name: alpine/git:latest
     entrypoint: [""]
   rules:
-    - if: '$CI_COMMIT_BRANCH == "main"'
+    - if: '$CI_COMMIT_BRANCH == "master"'
   script:
     # Safety check: master and main must have unrelated histories.
     #- |
